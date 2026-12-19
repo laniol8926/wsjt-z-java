@@ -4,13 +4,16 @@ A from-scratch Java rewrite of `wsjt-z-ai5ii` (a customized WSJT-X/WSJT-Z),
 for portability — no Qt/gfortran/FFTW/Hamlib C++ toolchain to build, just a
 JVM.
 
-**Status: Phase 1 complete.** The FT8 mode's LDPC(174,91) belief-propagation
-decode core — the self-contained numerical heart of FT8 decoding — has been
-ported from Fortran and verified bit-for-bit against the real, compiled
-original.
+**Status: Phases 1 and 2 complete.** The FT8 mode's LDPC(174,91)
+belief-propagation decode core and the standard-message packing layer
+(`packjt77`) have been ported from Fortran and verified against the real,
+compiled original. A real message now survives the full round trip in pure
+Java: human-readable text → 77-bit payload → LDPC-encoded 174-bit codeword
+→ injected bit errors → LDPC-decoded → back to the original text.
 
 ## What's ported so far
 
+**Phase 1 — LDPC(174,91) decode core:**
 - `com.wsjtz.crc.Crc14` — the CRC14 check (`lib/ft8/get_crc14.f90`).
 - `com.wsjtz.ft8.ldpc.Ldpc174_91Tables` — the generator and parity-check
   tables (`lib/ft8/ldpc_174_91_c_generator.f90`,
@@ -25,6 +28,30 @@ original.
   fallback for very weak signals is not yet ported — see below).
 - `com.wsjtz.ft8.ldpc.PlaTanh` — the piecewise-linear `-atanh` approximation
   used in the decoder's message passing (`lib/platanh.f90`).
+
+**Phase 2 — standard-message packing (`packjt77`):**
+- `com.wsjtz.ft8.message.CallsignHashTable` — the callsign-hashing subsystem
+  (`ihashcall`, `save_hash_call`, `hash10`/`12`/`22`) used when a callsign
+  doesn't fit the standard 28-bit encoding. Kept as instance state (a
+  deliberate deviation from the original's module-level globals).
+- `com.wsjtz.ft8.message.Callsign` — callsign validation/parsing
+  (`lib/chkcall.f90`'s `chkcall`, and `callok`).
+- `com.wsjtz.ft8.message.Grid` — the 4-character Maidenhead grid codec
+  (`to_grid4` plus the matching encode arithmetic).
+- `com.wsjtz.ft8.message.Pack28` — the 28-bit callsign codec (special
+  tokens, the 22-bit hash fallback, standard-callsign arithmetic encoding).
+- `com.wsjtz.ft8.message.MessageSplitter` — tokenizes and normalizes a raw
+  message (`split77`).
+- `com.wsjtz.ft8.message.StandardMessage` — the Type 1/2 standard-message
+  packer/unpacker (`pack77_1` and the matching `unpack77` branch): two
+  callsigns, an optional `/R` or `/P` suffix, and a grid or signal report.
+  This is what the large majority of real FT8 traffic actually is.
+- `com.wsjtz.ft8.message.FreeText` — the free-text fallback
+  (`packtext77`/`unpacktext77`), reimplemented with `BigInteger` rather than
+  porting the original's byte-array multi-precision arithmetic (same base-42
+  positional encoding, just computed a simpler way).
+- `com.wsjtz.ft8.message.Packjt77` — the top-level `pack77`/`unpack77`,
+  scoped to Type 1/2 plus the free-text fallback (see below).
 
 ## Verification methodology
 
@@ -58,16 +85,31 @@ encoding and checking; the golden-vector harness explicitly cross-checked
 that doing so reproduces the exact same 14-bit value the boost-based
 encoder actually stored, before relying on it.
 
-## Not yet ported (explicitly out of scope for this phase)
+Phase 2 was verified the same way: the real `pack77`/`unpack77`/`pack28`/
+`unpack28` were compiled and run via `gfortran` against a range of message
+forms (a plain CQ call, a directed "CQ DX" call, a full QSO sequence with
+grid/report/R-report/RRR/RR73/73, a "/P" and a "/R" suffixed call, free
+text, and a nonstandard callsign exercising the hash path), plus a full
+message → LDPC-encode → inject bit errors → LDPC-decode → unpack round
+trip. `src/test/resources/packjt77_golden.txt` holds those captured
+pairs; `Packjt77RoundTripTest` reproduces every one of them bit-for-bit
+and text-for-text in pure Java, including its own independent full-pipeline
+test (`fullPipelineThroughTheRealLdpcLayerRecoversTheOriginalMessage`)
+combining both phases without going back through Fortran.
+
+## Not yet ported (explicitly out of scope so far)
 
 - **Ordered-statistics decoding (OSD)**, the fallback the real decoder uses
   for signals too weak for belief propagation alone
   (`lib/ft8/osd174_91.f90`). The current decoder is bp-only, matching the
   real decoder's own `maxosd < 0` configuration.
-- **`packjt77`** (`lib/77bit/packjt77.f90`, ~3500 lines) — packing/unpacking
-  human-readable messages (callsigns, grids, reports, telemetry, contest
-  exchanges, free text, ...) to/from the 77-bit payload this phase operates
-  on. Needed before this can decode a real over-the-air message end to end.
+- **The rest of `packjt77`**: DXpedition mode, ARRL Field Day, RTTY contest,
+  EU VHF contest, telemetry, and the "nonstandard call + one hashed call"
+  message types (`pack77_01`/`03`/`06`/`3`/`4`/`5`). A message that would
+  have matched one of these instead falls through to free-text encoding,
+  same as the original's own fallback behavior when nothing else matches.
+  `add_call_to_recent_calls` (a UI "recently heard" list with no effect on
+  decoded text) also isn't ported.
 - Sync detection, downsampling, and demodulation against real audio
   (`lib/ft8_decode.f90`, `lib/ft8/ft8b.f90`, `lib/ft8/ft8d.f90`) — needs an
   FFT and audio I/O port.
