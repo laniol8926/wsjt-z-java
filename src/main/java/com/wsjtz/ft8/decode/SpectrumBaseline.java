@@ -126,7 +126,7 @@ public final class SpectrumBaseline {
         return sbase;
     }
 
-    static double[] nuttallWindow(int n) {
+    public static double[] nuttallWindow(int n) {
         double pi = Math.PI;
         double a0 = 0.3635819;
         double a1 = -0.4891775;
@@ -140,7 +140,7 @@ public final class SpectrumBaseline {
         return win;
     }
 
-    static double percentile(double[] x, int npct) {
+    public static double percentile(double[] x, int npct) {
         double[] tmp = x.clone();
         java.util.Arrays.sort(tmp);
         int j = (int) Math.round(x.length * 0.01 * npct);
@@ -155,7 +155,7 @@ public final class SpectrumBaseline {
 
     /** Port of {@code polyfit}, specialized to its only real call site
      * (mode=0, uniform weights). */
-    static double[] polyfit(double[] x, double[] y, int nterms) {
+    public static double[] polyfit(double[] x, double[] y, int nterms) {
         int n = x.length;
         int nmax = 2 * nterms - 1;
         double[] sumx = new double[nmax];

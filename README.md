@@ -4,14 +4,17 @@ A from-scratch Java rewrite of `wsjt-z-ai5ii` (a customized WSJT-X/WSJT-Z),
 for portability — no Qt/gfortran/FFTW/Hamlib C++ toolchain to build, just a
 JVM.
 
-**Status: Phases 1-3 complete.** The FT8 mode's LDPC(174,91)
+**Status: Phases 1-4 complete.** The FT8 mode's LDPC(174,91)
 belief-propagation decode core, the standard-message packing layer
-(`packjt77`), and now the full sync/demodulation/audio pipeline have been
-ported from Fortran and verified against the real, compiled original. This
-is the headline milestone: **a real 15-second audio buffer, decoded to
-readable text, entirely in Java** — `Ft8BatchDecoderTest` feeds in a raw
-sample buffer and gets back `"K1ABC W9XYZ EN37"`, matching what WSJT-Z's
-own real `sync8`/`ft8b` found in the identical buffer.
+(`packjt77`), the full FT8 sync/demodulation/audio pipeline, and now FT4
+(WSJT-Z's faster sibling mode) have all been ported from Fortran and
+verified against the real, compiled original. The headline milestone from
+phase 3 still stands: **a real 15-second audio buffer, decoded to readable
+text, entirely in Java** — `Ft8BatchDecoderTest` feeds in a raw sample
+buffer and gets back `"K1ABC W9XYZ EN37"`, matching what WSJT-Z's own real
+`sync8`/`ft8b` found in the identical buffer. Phase 4 repeats that
+milestone for FT4: `Ft4BatchDecoderTest` recovers the same message from a
+real FT4-encoded signal, matching WSJT-Z's own `ft4_decode`.
 
 ## What's ported so far
 
@@ -88,6 +91,52 @@ own real `sync8`/`ft8b` found in the identical buffer.
   simple test driver (`ft8d.f90`), not the real application's much larger
   real-time orchestrator (see below).
 
+**Phase 4 — FT4 mode (batch decode):**
+
+FT4 reuses phase 1's LDPC(174,91) decoder and phase 2's `packjt77` message
+layer *entirely unmodified* — confirmed directly from the Fortran source
+(`ft4_params.f90`'s own header comment, and `ft4_decode.f90` calling
+`decode174_91`/`pack77`/`unpack77` directly). What's new is FT4's
+different sync/timing/demodulation structure: 4-tone GFSK (2 bits/symbol,
+vs FT8's 8-tone/3-bit) over 87 data symbols framed by four 4x4 Costas sync
+arrays, and a 77-bit XOR whitening step (`rvec`) with no FT8 equivalent at
+all.
+
+- `com.wsjtz.ft4.Ft4Params` — the FT4 constants (`ft4_params.f90`).
+- `com.wsjtz.ft4.Ft4Baseline` — noise-floor estimation (`ft4_baseline`),
+  reusing `SpectrumBaseline`'s `percentile`/`polyfit`/`nuttallWindow`
+  (made `public` for this) but with its own clamping and a real formula
+  difference: it returns the result in *linear* scale, where FT8's
+  `baseline.f90` returns dB and leaves that conversion to the caller.
+- `com.wsjtz.ft4.CandidateSearch4` — the candidate search
+  (`getcandidates4`): unlike FT8's Costas-correlation 2D surface search,
+  this is a local-maxima peak-picker over a smoothed, baseline-normalized
+  averaged spectrum.
+- `com.wsjtz.ft4.Downsample4` — downconverts and downsamples
+  (`ft4_downsample`): direct frequency-bin extraction with explicit
+  positive/negative-frequency wraparound handling and a raised-cosine
+  flat-top window, caching the full-buffer FFT across candidates like
+  phase 3's `Downsample`.
+- `com.wsjtz.ft4.Sync4` — the sync correlator (`sync4d`): four fixed-
+  position 4-symbol Costas correlators run jointly across a (time,
+  frequency) grid in one pass, with intricate partial-correlation
+  handling at the signal buffer's start/end edges. Note the power formula
+  here is a plain magnitude, not the squared magnitude FT8's `sync8d`
+  uses.
+- `com.wsjtz.ft4.Ft4BitMetrics` — per-symbol 32-point FFT demodulation,
+  Costas sync-quality check, and Gray-coded multi-symbol soft-bit metric
+  extraction (`get_ft4_bitmetrics`) for coherent sequences of 1, 2, and 4
+  symbols — all powers of two, unlike FT8's 1/2/3 split.
+- `com.wsjtz.ft4.Ft4CandidateDecoder` — the per-candidate decode logic
+  from `ft4_decode.f90`'s `decode` subroutine: the two-pass coarse/refined
+  (time, frequency) sync search, the `rvec` whitening XOR (applied once,
+  after a successful LDPC decode, to undo the scrambling applied before
+  TX), and LDPC decode + message unpacking reusing phase 1 and phase 2
+  directly. Restricted to the original's `ndepth=1` path (BP-only, no
+  subtraction, no AP — see below).
+- `com.wsjtz.ft4.Ft4BatchDecoder` — ties it together, mirroring
+  `Ft8BatchDecoder`'s shape.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
@@ -148,6 +197,23 @@ this port. `Ft8BatchDecoderTest` is the capstone: the same signal, fed in
 as a raw sample buffer with no per-stage scaffolding, decoded end to end
 in pure Java.
 
+Phase 4 followed the same approach for FT4: `genft4`/`gen_ft4wave` were
+compiled and run via `gfortran` to generate a synthetic "K1ABC W9XYZ
+EN37" signal at 1500 Hz, DT=0.3s; the signal buffer itself was dumped as
+a binary fixture (`ft4_signal.bin`), avoiding the need for a Java port of
+the TX waveform generator. `CandidateSearch4Test` checks the Java port
+against real `getcandidates4` output on that signal — two candidates, the
+planted one and one spurious noise peak (its peak value is only checked
+for relative magnitude, not matched exactly: the synthetic signal has
+essentially no noise floor, so the baseline-normalized peak is an
+enormous number extremely sensitive to tiny float32-vs-double
+differences in a near-zero denominator — the same precision pitfall
+documented elsewhere in this project, not a bug). `Ft4BatchDecoderTest`
+is the capstone: the real compiled `ft4_decode` was run against the
+identical signal buffer and found the message at freq=1499.653,
+dt=0.3475, snr=71; the Java port recovers the same message end to end
+from the raw buffer with no per-stage scaffolding.
+
 ## Not yet ported (explicitly out of scope so far)
 
 - **Ordered-statistics decoding (OSD)**, the fallback the real decoder uses
@@ -161,20 +227,23 @@ in pure Java.
   same as the original's own fallback behavior when nothing else matches.
   `add_call_to_recent_calls` (a UI "recently heard" list with no effect on
   decoded text) also isn't ported.
-- **The real application's live-decode orchestrator** (`lib/ft8_decode.f90`):
-  a much bigger, stateful real-time pipeline with multi-pass sync+decode,
-  signal subtraction between passes (`subtractft8`), a-priori decoding
-  using known callsigns, and a live-streaming checkpoint state machine.
-  This port is a *batch* decoder (a complete buffer in, messages out),
-  matching WSJT-Z's own simple test driver (`ft8d.f90`) rather than the
-  real app.
-- **AP (a-priori) decoding** and **OSD** within `ft8b` itself — this port
-  always runs BP-only with no AP, matching the original's own `ndepth=1`,
-  no-AP configuration exactly (not a reduced-capability subset of a single
-  configuration the original also supports, the *same* configuration).
-- Reading real WAV files — the batch decoder takes a raw sample array;
+- **The real application's live-decode orchestrators** (`lib/ft8_decode.f90`,
+  and `ft4_decode.f90`'s own real-time-shaped calling convention): a much
+  bigger, stateful real-time pipeline with multi-pass sync+decode, signal
+  subtraction between passes (`subtractft8`/`subtractft4`), a-priori
+  decoding using known callsigns, and a live-streaming checkpoint state
+  machine. This port is a *batch* decoder for both modes (a complete
+  buffer in, messages out), matching WSJT-Z's own simple FT8 test driver
+  (`ft8d.f90`) rather than the real app.
+- **AP (a-priori) decoding**, **OSD**, and **signal subtraction** within
+  `ft8b`/`ft4_decode` themselves — this port always runs BP-only with no
+  AP and no subtraction for both modes, matching the originals' own
+  `ndepth=1`, no-AP configuration exactly (not a reduced-capability subset
+  of a single configuration the originals also support, the *same*
+  configuration).
+- Reading real WAV files — the batch decoders take a raw sample array;
   nothing in this project parses a `.wav` header yet.
-- Every other mode (FT4, WSPR, JT65, MSK144), the GUI, rig control, the
+- Every other mode (WSPR, JT65, MSK144, FT2), the GUI, rig control, the
   logbook, and everything else in the original ~350k-line codebase.
 
 ## Building
