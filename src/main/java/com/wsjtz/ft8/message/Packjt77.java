@@ -18,7 +18,19 @@ import java.util.Optional;
  * resolved).
  */
 public final class Packjt77 {
-    private final CallsignHashTable hashTable = new CallsignHashTable();
+    private final CallsignHashTable hashTable;
+
+    public Packjt77() {
+        this(new CallsignHashTable());
+    }
+
+    /** Shares an existing table instead of starting a fresh one -- for a
+     * decode session covering several candidates/messages that should all
+     * see each other's hashed callsigns, same as the original's
+     * module-level table shared across one running program. */
+    public Packjt77(CallsignHashTable hashTable) {
+        this.hashTable = hashTable;
+    }
 
     public static final class PackResult {
         public final int i3;
