@@ -4,17 +4,19 @@ A from-scratch Java rewrite of `wsjt-z-ai5ii` (a customized WSJT-X/WSJT-Z),
 for portability — no Qt/gfortran/FFTW/Hamlib C++ toolchain to build, just a
 JVM.
 
-**Status: Phases 1-4 complete.** The FT8 mode's LDPC(174,91)
+**Status: Phases 1-5 complete.** The FT8 mode's LDPC(174,91)
 belief-propagation decode core, the standard-message packing layer
-(`packjt77`), the full FT8 sync/demodulation/audio pipeline, and now FT4
-(WSJT-Z's faster sibling mode) have all been ported from Fortran and
-verified against the real, compiled original. The headline milestone from
-phase 3 still stands: **a real 15-second audio buffer, decoded to readable
-text, entirely in Java** — `Ft8BatchDecoderTest` feeds in a raw sample
-buffer and gets back `"K1ABC W9XYZ EN37"`, matching what WSJT-Z's own real
+(`packjt77`), the full FT8 sync/demodulation/audio pipeline, FT4 (WSJT-Z's
+faster sibling mode), and now WSPR have all been ported and verified
+against the real, compiled original. The headline milestone from phase 3
+still stands: **a real 15-second audio buffer, decoded to readable text,
+entirely in Java** — `Ft8BatchDecoderTest` feeds in a raw sample buffer and
+gets back `"K1ABC W9XYZ EN37"`, matching what WSJT-Z's own real
 `sync8`/`ft8b` found in the identical buffer. Phase 4 repeats that
-milestone for FT4: `Ft4BatchDecoderTest` recovers the same message from a
-real FT4-encoded signal, matching WSJT-Z's own `ft4_decode`.
+milestone for FT4 (`Ft4BatchDecoderTest`, matching `ft4_decode`), and
+phase 5 repeats it again for WSPR (`WsprBatchDecoderTest`, matching the
+standalone `wsprd` program) — a mode with a completely different channel
+code (convolutional, not LDPC) and message format from FT8/FT4.
 
 ## What's ported so far
 
@@ -137,6 +139,50 @@ all.
 - `com.wsjtz.ft4.Ft4BatchDecoder` — ties it together, mirroring
   `Ft8BatchDecoder`'s shape.
 
+**Phase 5 — WSPR mode (batch decode):**
+
+Unlike every mode ported so far, WSPR's real decoder is not an in-process
+Fortran module call -- it's a **separate standalone C program** (`wsprd`)
+that the real app spawns as a subprocess. This phase ports that C codebase
+instead, with its own channel code (a K=32, rate-1/2 convolutional code,
+decoded with the Fano sequential decoder -- not LDPC belief propagation)
+and its own message format (`unpack50`/`unpackcall`/`unpackgrid`/
+`unpackpfx`, a 50-bit Type 1/2/3 scheme entirely unrelated to
+`packjt77`). Scoped to a single decode pass, Fano-only (no Jelinek stack
+decoder), no OSD, no signal subtraction -- see "Not yet ported" below.
+
+- `com.wsjtz.wspr.WsprParams` — constants and the 162-bit `pr3` sync
+  vector (`wsprd.c`).
+- `com.wsjtz.wspr.CandidateSearchWspr` — the averaged-512-point-FFT
+  local-maxima candidate search from `wsprd.c`'s `main()`.
+- `com.wsjtz.wspr.SyncAndDemodulate` — `sync_and_demodulate`'s three modes
+  (coarse time lag, frequency search, final soft-decision symbols):
+  brute-force time-domain coherent correlation against the 4 FSK tones,
+  unlike FT8/FT4's per-symbol FFT demodulation. (A scope-reduction finding
+  confirmed by tracing the arithmetic: `noncoherent_sequence_detection`,
+  the routine `wsprd.c` actually calls for final soft symbols, reduces to
+  exactly this same mode-2 formula whenever block size is 1 -- true for
+  every candidate in this phase's single-pass scope -- so that routine
+  didn't need its own port.)
+- `com.wsjtz.wspr.FanoDecoder`/`FanoMetricTable` — Phil Karn's classic
+  Fano sequential decoder (`fano.c`) for the Layland-Lushbaugh K=32 code,
+  plus the simulated metric table it decodes against (`metric_tables.c`,
+  transcribed via a parsing script like phase 1's LDPC tables).
+- `com.wsjtz.wspr.Nhash` — Bob Jenkins' `hashlittle` (`nhash.c`), for
+  WSPR's Type-3 hashed-callsign messages.
+- `com.wsjtz.wspr.WsprMessage`/`WsprHashTable` — the message
+  unpacker (`unpack50`/`unpackcall`/`unpackgrid`/`unpackpfx`/`unpk_`) and
+  its per-batch callsign hash table.
+- `com.wsjtz.wspr.WsprInterleave` — the 162-symbol bit-reversal
+  deinterleave (`deinterleave`/`inter_wspr.f90`).
+- `com.wsjtz.wspr.WsprCandidateDecoder` — the coarse (freq, time, drift)
+  search, the `sync_and_demodulate`-based refinement sequence, the
+  jittered-shift retry loop, and Fano decode + unpack, from `wsprd.c`'s
+  `main()`.
+- `com.wsjtz.wspr.WsprBatchDecoder` — ties it together: idat/qdat buffers
+  in (already downsampled to WSPR's 375 Sa/s -- see below), decoded
+  messages out.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
@@ -214,6 +260,47 @@ identical signal buffer and found the message at freq=1499.653,
 dt=0.3475, snr=71; the Java port recovers the same message end to end
 from the raw buffer with no per-stage scaffolding.
 
+Phase 5 used the same method, adapted for a C decoder: `wsprd.c` was
+compiled with `gcc` (along with its real dependencies -- `fano.c`,
+`nhash.c`, `wsprd_utils.c`, `metric_tables.c`, plus `jelinek.c`/
+`osdwspr.f90` pulled in only to satisfy the linker, same role
+`subtractft8`/`subtractft4` played in earlier phases), and a synthetic
+"K1ABC FN42 37" signal at +50 Hz (clean, SNR=91) was generated by
+compiling and running the real `wsprsim`. **Along the way, this surfaced
+a genuine bug in the upstream source**: `lib/genwspr.f90` calls
+`encode232(data0,162,symbol)` — a 3-argument call matching `lib/
+encode232.f90`'s signature — but the actual WSPR test-signal generator
+(`wsprsimf.f90`) links in `lib/wsprcode/wspr_old_subs.f90`, which
+*also* defines a same-named `encode232` with a different, 4-argument
+signature. Since Fortran resolves external procedures by name only (no
+interface checking across files here), the 3-argument call silently
+bound to the wrong, incompatible implementation, overrunning its
+`nbytes`-sized loop against an 11-byte buffer and corrupting adjacent
+stack memory -- the test signal was being generated from garbage. Fixed
+in this project's own golden-vector harness (not in the original source,
+which is out of scope to patch) by compiling the correct `lib/
+encode232.f90` and excluding the conflicting subroutine. `Nhash`/
+`WsprMessage` were checked against real `nhash`/`unpackcall`/
+`unpackgrid`/`unpackpfx` output on hand-picked inputs (`message_golden.txt`),
+`CandidateSearchWspr` against a real candidate found near the planted
+frequency, and `WsprBatchDecoderTest` is the capstone: the real compiled
+`wsprd` found "K1ABC FN42 37" in the (corrected) synthetic signal at
+SNR=42, DT=-1.0, freq=10.140250 MHz; the Java port recovers the same
+message end to end.
+
+One more precision pitfall surfaced here, distinct from the single-vs-
+double-precision ones in earlier phases: `wsprd.c`'s candidate search and
+its coarse (frequency, time, drift) search use *two different* frequency-
+bin spacings in the same function (`main()`) -- `375.0/256.0` for symbol/
+tone spacing elsewhere, but `375.0/256.0/2` (i.e. `375/512`, the actual
+bin width of the 512-point candidate-search FFT) for candidate
+frequencies and the coarse search that consumes them. Using the wrong one
+(an easy mistake, since both are called `df` in the original and only
+differ by a factor of 2) placed the first test candidate at exactly double
+the correct frequency offset -- caught by comparing against
+`CandidateSearchWspr`'s own golden-vector check before it could propagate
+into a confusing capstone-test failure.
+
 ## Not yet ported (explicitly out of scope so far)
 
 - **Ordered-statistics decoding (OSD)**, the fallback the real decoder uses
@@ -241,10 +328,20 @@ from the raw buffer with no per-stage scaffolding.
   `ndepth=1`, no-AP configuration exactly (not a reduced-capability subset
   of a single configuration the originals also support, the *same*
   configuration).
-- Reading real WAV files — the batch decoders take a raw sample array;
-  nothing in this project parses a `.wav` header yet.
-- Every other mode (WSPR, JT65, MSK144, FT2), the GUI, rig control, the
-  logbook, and everything else in the original ~350k-line codebase.
+- Reading real WAV/`.c2` files — the batch decoders take raw sample
+  arrays; nothing in this project parses a `.wav` header yet.
+- **WSPR-specific**: the Jelinek stack decoder (`jelinek.c`, opt-in via
+  `-J`, Fano is the default), `osdwspr.f90`/OSD (opt-in via `-o`, off by
+  default), `subtract_signal`/`subtract_signal2` and multi-pass
+  orchestration (`nblocksize>1` variants only reachable in multi-pass
+  mode), WSPR-15 (`wspr_type=15`, a slower variant of the same
+  algorithms), and the resampling from 12000 to 375 Sa/s itself (a plain
+  decimation with no candidate-dependent frequency translation, unlike
+  FT8/FT4's per-candidate downconvert — no real algorithm there to port,
+  so `WsprBatchDecoder` takes already-downsampled I/Q arrays directly).
+- Every other mode (JT65, MSK144, FT2, FST4/FST4W, Q65), the GUI, rig
+  control, the logbook, and everything else in the original ~350k-line
+  codebase.
 
 ## Building
 

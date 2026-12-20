@@ -1,0 +1,7 @@
+nhash K1ABC 6521
+nhash W9XYZ 18391
+nhash KA9Q 19096
+nhash N0CALL 28586
+unpackcall 12345678 1 [1Q7GCJ]
+unpackgrid 640064 1 [PO20]
+unpackpfx 1234 1 [0XD/K1ABC ]
