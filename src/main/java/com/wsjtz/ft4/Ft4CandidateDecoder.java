@@ -7,12 +7,23 @@ import com.wsjtz.ft8.message.Packjt77;
 import java.util.Arrays;
 
 /**
- * Port of WSJT-Z's {@code lib/ft4_decode.f90} {@code decode} subroutine,
- * restricted to its {@code ndepth=1} path (one pass, no signal subtraction,
- * no OSD -- always BP-only decoding, matching phase 1's {@link
- * Ldpc174_91Decoder} exactly) and its non-AP passes (the three base passes;
- * the whole a-priori decoding block reachable only at {@code ipass > 3} is
- * out of scope, same reasoning as phase 3's {@code CandidateDecoder}).
+ * Port of WSJT-Z's {@code lib/ft4_decode.f90} {@code decode} subroutine's
+ * per-candidate body, restricted to its non-AP passes (the three base
+ * passes; the whole a-priori decoding block reachable only at {@code
+ * ipass > 3} is out of scope, same reasoning as phase 3's {@code
+ * CandidateDecoder}, independent of {@code ndepth}/subtraction/OSD).
+ *
+ * <p>Phase 13 moved this from phase 4's original {@code ndepth=1} scope
+ * (BP-only, no subtraction) to the real decoder's full {@code ndepth=3}
+ * configuration: each pass's LDPC decode now runs {@link
+ * Ldpc174_91Decoder}'s hybrid bp+OSD call ({@code maxOsd} 2 or 3 depending
+ * on how close the candidate is to {@code nfqso}, {@code norder=2} --
+ * exactly {@code ft8b.f90}'s own values, reused via phase 12's generic
+ * hybrid decoder unmodified), and a successful decode now subtracts the
+ * signal from {@code dd} via {@link SubtractFt4} (so a later candidate-
+ * search pass in {@link Ft4BatchDecoder}'s multi-pass loop doesn't keep
+ * re-finding it) -- matching the real decoder's own unconditional {@code
+ * ndepth=3} behavior, not a reduced subset of it.
  *
  * <p>FT4 scrambles its 77-bit message with a fixed XOR whitening sequence
  * ({@code rvec}) before LDPC encoding (undone here after a successful
@@ -24,8 +35,9 @@ public final class Ft4CandidateDecoder {
     private static final int NSS = Ft4Params.NSPS / Ft4Params.NDOWN; // 32
     private static final int NN = Ft4Params.NN; // 103
     private static final int NDMAX = Ft4Params.NMAX / Ft4Params.NDOWN; // 4032
+    private static final int NAPWID = 80;
 
-    private static final int[] RVEC = {
+    static final int[] RVEC = {
         0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 1, 1, 1, 0, 1, 0, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0,
         1, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 0, 1,
         0, 1, 0, 1, 0, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 1
@@ -74,9 +86,10 @@ public final class Ft4CandidateDecoder {
      * @param f0         candidate frequency, Hz
      * @param snrIn      the candidate's raw peak value from {@link
      *                   CandidateSearch4} (SNR is {@code snrIn - 1.0})
-     * @param nfqso      unused directly here (kept for signature parity with
-     *                   the original; napwid-gated AP logic it fed is out of
-     *                   scope)
+     * @param nfqso      dial/target frequency, Hz -- used (with a hardcoded
+     *                   {@code napwid=80}, same literal the original's own
+     *                   still-out-of-scope AP block would assign) to pick
+     *                   {@code maxOsd} 2 vs 3
      * @param hashTable  shared callsign hash table across candidates
      * @param newData    true to (re)compute {@link Downsample4}'s cached
      *                   full-buffer FFT (first candidate against a buffer)
@@ -200,9 +213,10 @@ public final class Ft4CandidateDecoder {
             int[] apmask = new int[174];
             Packjt77 codec = new Packjt77(hashTable);
             boolean anyLdpcSuccess = false;
+            int maxOsd = Math.abs(nfqso - f1) <= NAPWID ? 3 : 2;
             for (double[] llrFull : new double[][] {llra, llrb, llrc}) {
                 double[] llr = Arrays.copyOfRange(llrFull, 1, 175); // drop the unused index-0 slot
-                Ldpc174_91Decoder.Result decoded = Ldpc174_91Decoder.decode(llr, apmask);
+                Ldpc174_91Decoder.Result decoded = Ldpc174_91Decoder.decode(llr, apmask, maxOsd, 2);
                 if (!decoded.success) {
                     continue;
                 }
@@ -215,6 +229,9 @@ public final class Ft4CandidateDecoder {
                 if (!unpacked.success) {
                     break;
                 }
+
+                int[] tones = Ft4Message.tonesFromMessage77(message77);
+                SubtractFt4.subtract(dd, tones, f1, ibest / 666.67);
 
                 double xsnr = (snr > 0.0) ? 10 * Math.log10(snr) - 14.8 : -21.0;
                 int nsnr = (int) Math.round(Math.max(-21.0, xsnr));

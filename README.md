@@ -4,7 +4,7 @@ A from-scratch Java rewrite of `wsjt-z-ai5ii` (a customized WSJT-X/WSJT-Z),
 for portability — no Qt/gfortran/FFTW/Hamlib C++ toolchain to build, just a
 JVM.
 
-**Status: Phases 1-12 complete.** The FT8 mode's LDPC(174,91)
+**Status: Phases 1-13 complete.** The FT8 mode's LDPC(174,91)
 belief-propagation decode core, the standard-message packing layer
 (`packjt77`), the full FT8 sync/demodulation/audio pipeline, FT4 (WSJT-Z's
 faster sibling mode), WSPR, JT65, MSK144, Q65, FT2, FST4, and now FST4W
@@ -52,7 +52,14 @@ than a new mode: FT8's own exclusion of ordered-statistics decoding
 (OSD) — the fallback every later phase's own OSD exclusion has cited as
 its template — is reversed, porting `osd174_91.f90` and wiring it into
 `Ldpc174_91Decoder`'s hybrid bp+OSD call exactly as `ft8b.f90` makes it
-whenever `ndepth != 1`.
+whenever `ndepth != 1`. Phase 13 repeats that capability addition for
+FT4 -- but since FT4's own `ndepth` ties OSD to signal subtraction and a
+multi-pass candidate re-search loop (unlike FT8, where they're
+independent), this phase ports the real decoder's full `ndepth=3`
+configuration: the hybrid LDPC decode (reusing phase 12 unmodified),
+`subtractft4`'s matched-filter signal subtraction (new GFSK waveform
+synthesis and an `erf` port this project has never needed before), and
+the 3-pass candidate-search/subtract loop itself.
 
 ## What's ported so far
 
@@ -172,10 +179,13 @@ all.
   (time, frequency) sync search, the `rvec` whitening XOR (applied once,
   after a successful LDPC decode, to undo the scrambling applied before
   TX), and LDPC decode + message unpacking reusing phase 1 and phase 2
-  directly. Restricted to the original's `ndepth=1` path (BP-only, no
-  subtraction, no AP — see below).
+  directly. AP decoding remains out of scope (see below); phase 13 later
+  moved this from `ndepth=1` (BP-only, no subtraction) to the real
+  decoder's full `ndepth=3` (hybrid bp+OSD, signal subtraction) -- see
+  phase 13 below.
 - `com.wsjtz.ft4.Ft4BatchDecoder` — ties it together, mirroring
-  `Ft8BatchDecoder`'s shape.
+  `Ft8BatchDecoder`'s shape (phase 13 later added the real decoder's
+  multi-pass subtraction loop here too).
 
 **Phase 5 — WSPR mode (batch decode):**
 
@@ -649,6 +659,61 @@ that one exclusion for FT8, adding the capability rather than a new mode.
   whenever `ndepth != 1` (this project's FT4/FST4/FST4W/etc. decoders are
   untouched — this change is FT8-specific).
 
+**Phase 13 — OSD support for FT4 (full `ndepth=3`: OSD + signal
+subtraction + multi-pass):**
+
+Unlike FT8 (where OSD is independent of subtraction -- `lsubtract` is a
+separate subroutine argument, not derived from `ndepth`), `ft4_decode.f90`
+ties OSD, signal subtraction (`subtractft4`), and a 3-pass candidate
+re-search loop together inside a single `ndepth` switch: no real `ndepth`
+value enables OSD without also enabling the other two. Asked which way to
+resolve that mismatch with phase 12's narrower pattern; the answer was to
+port the real `ndepth=3` configuration in full, not a hand-picked partial
+combination the original never produces.
+
+- `com.wsjtz.ft4.GfskPulse` — the GFSK pulse shape (`lib/ft2/gfsk_pulse.f90`,
+  despite its path shared by several TX waveform generators), needed here
+  for the first time in this project because signal subtraction needs an
+  actual sample-level reference waveform, not just tones. Gfortran's `erf`
+  intrinsic has no Java equivalent; ported via the standard
+  Abramowitz-Stegun 7.1.26 rational approximation (~1.5e-7 max error,
+  confirmed against real compiled `erf`/`gfsk_pulse` output across the
+  full pulse table `gen_ft4wave` builds).
+- `com.wsjtz.ft4.Ft4Message` — `tonesFromMessage77`, porting
+  `gen_ft4wave.f90`'s `get_ft4_tones_from_77bits` entry point: re-applies
+  the `rvec` whitening and reuses phase 1's `Ldpc174_91Encoder.encode`
+  directly for the LDPC codeword, then Gray-maps/interleaves with the
+  sync words.
+- `com.wsjtz.ft4.Ft4Wave` — the complex GFSK reference-waveform
+  synthesizer (`gen_ft4wave.f90`'s main body), reusing `GfskPulse`.
+  Verified against real output at the waveform's start/end (tight
+  tolerance) and middle (looser tolerance -- the phase accumulates
+  incrementally over 60480 samples, the original in single precision,
+  this port in double, so by sample ~30000 the two have a small but real
+  precision-divergence that doesn't matter for `SubtractFt4`'s purpose).
+- `com.wsjtz.ft4.SubtractFt4` — the matched-filter signal subtraction
+  (`subtractft4.f90`): synthesize the reference waveform via `Ft4Wave`,
+  correlate against the raw buffer, lowpass-filter via a one-time
+  raised-cosine FFT filter table, subtract back out. Reuses
+  `com.wsjtz.fft.Fft.forward`/`inverse` directly (already verified
+  against real FFTW/`four2a` output in phase 3, including its
+  no-normalization convention, which this subroutine relies on by baking
+  the single needed `1/N` factor into the filter table once).
+- `com.wsjtz.ft4.Ft4CandidateDecoder` — now calls `Ldpc174_91Decoder`'s
+  hybrid overload (`maxOsd` 2 or 3 depending on how close the candidate is
+  to `nfqso`, `napwid=80` hardcoded since the original only ever assigns
+  it inside the still-out-of-scope AP block; `norder=2` -- `ft4_decode.f90`'s
+  own values, identical to FT8's), and subtracts a successfully-decoded,
+  successfully-unpacked signal via `SubtractFt4` -- even if it turns out to
+  duplicate an earlier pass's decode, matching the original's own ordering
+  (subtract before its dupe check).
+- `com.wsjtz.ft4.Ft4BatchDecoder` — restructured to the real `do isp=1,3`
+  loop: defensively clones its input buffer (subtraction now mutates the
+  working copy), re-runs candidate search each pass, and replicates the
+  original's `nd1`/`nd2` early-exit (skip pass 2 if pass 1 decoded
+  nothing; skip pass 3 if pass 2 added nothing new) using its own
+  decode list's size as `ndecodes`.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
@@ -977,14 +1042,44 @@ alone fails on the captured signal exactly as the real bp-only decoder
 does, and the hybrid call recovers the same message, hard-error count,
 and codeword the real `decode174_91` found.
 
+Phase 13 reused phase 12's harness setup plus `subtractft4.f90`,
+`gen_ft4wave.f90`, and `gfsk_pulse.f90`, plus a prior session's own
+already-built `ft4-golden` harness (packjt77, `genft4`/`gen_ft4wave`,
+`subtractft4`, and `ft4_decode.f90` itself already compiled) rather than
+starting fresh. `GfskPulse`/`Ft4Message`/`Ft4Wave`/`SubtractFt4` each
+matched real compiled output directly (the pulse table, a tone sequence,
+waveform samples, and a subtraction residual respectively). The
+OSD-specific golden vector needed the same tuning lesson phase 12
+learned, applied again: sweeping the planted signal's amplitude against
+additive noise across a wide range never landed BP-fails/OSD-succeeds for
+the *real* candidate (either it always decoded via BP, or degraded sharply
+straight past what OSD's weight<=2 search can fix -- a sharper
+"waterfall" than FT8's own margin happened to have). So the same
+confident-bit-injection recipe was applied again, this time to a **real**
+`llra` array extracted (via the same kind of debug instrumentation) from
+an actual successful `ft4_decode` run, rather than a from-scratch
+synthetic vector -- still a direct, real exercise of the identical shared
+decoder, just confirming it behaves correctly at FT4's own LLR scale too.
+The multi-pass/subtraction wiring itself got its own, more pointed
+capstone: two real signals at the *same* frequency and different timing
+offsets, planted in one buffer. Instrumenting `ft4_decode.f90` to print
+which `isp` pass found each decode confirmed the second message is found
+*only* in pass 2, after the first is subtracted out -- exactly
+reproduced by `Ft4MultiPassSubtractionTest`, and a clean demonstration
+that the restructuring (not just the OSD wiring) is load-bearing: without
+it, this buffer would only ever yield one of the two messages. The
+pre-existing single-signal capstone (`Ft4BatchDecoderTest`) also needed
+no changes and still passes unmodified, confirming the multi-pass loop's
+early-exit correctly collapses back to a single effective pass when
+there's nothing left to subtract.
+
 ## Not yet ported (explicitly out of scope so far)
 
-- **Ordered-statistics decoding (OSD) for modes other than FT8** — phase 12
-  ported `osd174_91.f90` for FT8 specifically (see above); every other
-  mode's own OSD (FT4's reuse of the same LDPC code but a different
-  `ndepth`/`maxosd` wiring in `ft4_decode.f90`, plus `osd240_101.f90`/
-  `osd240_74.f90`/`osd128_90.f90`/`osdwspr.f90`) remains unported, each
-  still bp-only (or Fano-only for WSPR) as noted below.
+- **Ordered-statistics decoding (OSD) for modes other than FT8/FT4** —
+  phases 12 and 13 ported `osd174_91.f90`'s use in `ft8b.f90`/
+  `ft4_decode.f90` (see above); every other mode's own OSD
+  (`osd240_101.f90`/`osd240_74.f90`/`osd128_90.f90`/`osdwspr.f90`) remains
+  unported, each still bp-only (or Fano-only for WSPR) as noted below.
 - **The rest of `packjt77`**: DXpedition mode, ARRL Field Day, RTTY contest,
   EU VHF contest, telemetry, and the "nonstandard call + one hashed call"
   message types (`pack77_01`/`03`/`06`/`3`/`4`/`5`). A message that would
@@ -1000,13 +1095,16 @@ and codeword the real `decode174_91` found.
   machine. This port is a *batch* decoder for both modes (a complete
   buffer in, messages out), matching WSJT-Z's own simple FT8 test driver
   (`ft8d.f90`) rather than the real app.
-- **AP (a-priori) decoding** and **signal subtraction** within
-  `ft8b`/`ft4_decode` themselves — this port always runs with no AP and no
-  subtraction for both modes, matching the originals' own no-AP
-  configuration exactly (not a reduced-capability subset of a single
-  configuration the originals also support, the *same* configuration).
-  FT4 remains BP-only (`ndepth=1`) as well; FT8 gained the hybrid bp+OSD
-  path in phase 12 (see above).
+- **AP (a-priori) decoding** within `ft8b`/`ft4_decode` themselves — this
+  port always runs with no AP for both modes, matching the originals' own
+  no-AP configuration exactly (not a reduced-capability subset of a single
+  configuration the originals also support, the *same* configuration),
+  independent of `ndepth`/OSD/subtraction. **Signal subtraction between
+  passes** remains out of scope for FT8 (`subtractft8`, gated by a
+  separate `lsubtract` argument this port never sets); FT4 gained its own
+  subtraction (`subtractft4`) in phase 13, since FT4's `ndepth` couples it
+  to OSD (see above) — FT8 and FT4 now differ here, each matching its own
+  real decoder's actual coupling (or lack of it) exactly.
 - Reading real WAV/`.c2` files — the batch decoders take raw sample
   arrays; nothing in this project parses a `.wav` header yet.
 - **WSPR-specific**: the Jelinek stack decoder (`jelinek.c`, opt-in via
