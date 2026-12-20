@@ -5,10 +5,10 @@ package com.wsjtz.ft8.ldpc;
  * approximation to -atanh, used in the LDPC belief-propagation check-node
  * update in place of a real {@code atanh} call.
  */
-final class PlaTanh {
+public final class PlaTanh {
     private PlaTanh() {}
 
-    static double compute(double x) {
+    public static double compute(double x) {
         int sign = 1;
         double z = x;
         if (x < 0) {

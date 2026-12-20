@@ -4,10 +4,10 @@ A from-scratch Java rewrite of `wsjt-z-ai5ii` (a customized WSJT-X/WSJT-Z),
 for portability — no Qt/gfortran/FFTW/Hamlib C++ toolchain to build, just a
 JVM.
 
-**Status: Phases 1-6 complete.** The FT8 mode's LDPC(174,91)
+**Status: Phases 1-7 complete.** The FT8 mode's LDPC(174,91)
 belief-propagation decode core, the standard-message packing layer
 (`packjt77`), the full FT8 sync/demodulation/audio pipeline, FT4 (WSJT-Z's
-faster sibling mode), WSPR, and now JT65 have all been ported and
+faster sibling mode), WSPR, JT65, and now MSK144 have all been ported and
 verified against the real, compiled original. The headline milestone from
 phase 3 still stands: **a real audio buffer, decoded to readable text,
 entirely in Java** — `Ft8BatchDecoderTest` feeds in a raw sample buffer and
@@ -16,11 +16,14 @@ gets back `"K1ABC W9XYZ EN37"`, matching what WSJT-Z's own real
 milestone for FT4 (`Ft4BatchDecoderTest`, matching `ft4_decode`), phase 5
 repeats it again for WSPR (`WsprBatchDecoderTest`, matching the standalone
 `wsprd` program, a mode with a completely different channel code
-(convolutional, not LDPC) and message format from FT8/FT4), and phase 6
+(convolutional, not LDPC) and message format from FT8/FT4), phase 6
 repeats it once more for JT65 (`Jt65BatchDecoderTest`) — the largest phase
 yet: a third channel code (Reed-Solomon over GF(64)), a stochastic
 soft-decision decoder, and a multi-stage AFC (frequency/drift/curvature)
-optimizer with no equivalent in any earlier phase.
+optimizer with no equivalent in any earlier phase — and phase 7 repeats it
+for MSK144 (`Msk144BatchDecoderTest`), the fast meteor-scatter mode: the
+first mode since FT8/FT4 to reuse `packjt77` and an LDPC-family decoder
+wholesale rather than needing its own parallel implementation.
 
 ## What's ported so far
 
@@ -244,6 +247,65 @@ ported" below.
   orchestration from `decode65a.f90`/`decode65b.f90`/`extract.f90`/
   `jt65_decode.f90`, tying everything together.
 
+**Phase 7 — MSK144 mode (batch decode):**
+
+MSK144 is WSJT-Z's fast meteor-scatter mode (144-symbol frames, ~72ms
+each). Architecturally the most favorable phase for reuse so far: it
+shares `packjt77`'s message layer wholesale (confirmed: `msk144decodeframe.f90`
+calls `pack77`/`unpack77` directly, no separate message format like
+JT65 needed) and its channel code is the same log-domain belief-
+propagation family as phase 1, just a different (128,90) LDPC code and
+a new 13-bit CRC. Scoped to the short-ping decoder (the primary path for
+real meteor pings) plus a "Normal"-depth frame-averaging fallback, no
+adaptive equalization/training, no shorthand/SWL messages, no OSD -- see
+"Not yet ported" below.
+
+- `com.wsjtz.msk144.Msk144Params` — constants, the 8-bit sync word, and
+  its half-sine-pulse-shaped waveform.
+- `com.wsjtz.msk144.Analytic` — the Hilbert-transform-via-FFT analytic
+  signal (`analytic.f90`), restricted to no adaptive equalization
+  (`beq=false`): a fixed raised-cosine bandpass filter only, reusing
+  `com.wsjtz.fft.Fft` directly.
+- `com.wsjtz.msk144.Crc13` — a new 13-bit CRC (`lib/crc13.cpp`'s `boost::
+  augmented_crc<13,0x15D7>`). No pure-Fortran reference exists for this
+  one (unlike FT8's CRC14), so it's ported from the algorithm's
+  definition and checked against real compiled `crc13.cpp` output --
+  which surfaced a real subtlety: despite the "augmented" name, boost's
+  actual implementation for a width not a multiple of 8 (13 isn't) is
+  purely byte-wise, with *no* extra bit-level zero-padding step beyond
+  the given bytes -- a reasonable first-guess implementation that
+  additionally appended 13 zero bits didn't match, confirming the
+  simpler byte-only version is correct.
+- `com.wsjtz.msk144.Ldpc128_90Tables`/`Ldpc128_90Decoder` — the (128,90)
+  LDPC code: the same belief-propagation algorithm as phase 1's
+  `Ldpc174_91Decoder` (reusing `com.wsjtz.ft8.ldpc.PlaTanh` directly,
+  now made `public` for cross-package reuse), different dimensions and
+  tables (parsed via a script from the Fortran source, like phase 1's
+  tables).
+- `com.wsjtz.msk144.Msk144FreqSearch`/`Msk144Sync` — the frame-averaging
+  sync fallback: frequency-domain correlation search against the
+  sync-word waveform (`msk144_freq_search.f90`/`tweak1.f90`/
+  `msk144sync.f90`). Peak locations are 1-based *positions*, not
+  0-based subscripts, confirmed directly against a standalone gfortran
+  test program (`maxloc` on an array declared with a 0 lower bound still
+  returns a 1-based position).
+- `com.wsjtz.msk144.Msk144DecodeFrame` — matched-filter soft-bit
+  demodulation, sync-word hard-error gating, LDPC decode, and
+  `unpack77` (`msk144decodeframe.f90`) — reusing phase 2's `Packjt77`
+  directly; the original's separate message-type reject filter isn't
+  replicated since `Packjt77.unpack` already only accepts a strict
+  subset of what that filter lets through.
+- `com.wsjtz.msk144.Msk144Spd` — the short-ping decoder
+  (`msk144spd.f90`), the primary/most-used decode path for real
+  (short) meteor pings: coarse carrier search via the squared-signal
+  spectrum, candidate time/frequency detection, then sync+decode per
+  candidate.
+- `com.wsjtz.msk144.Msk144BatchDecoder` — ties it together, mirroring
+  `decode_msk144.f90`'s own block-slicing loop (7168-sample analysis
+  blocks stepped by 3584 -- already a plain `for` loop over a fixed
+  buffer, not a persistent real-time state machine) and `mskrtd.f90`'s
+  per-block orchestration.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
@@ -396,6 +458,24 @@ edge case. `Jt65BatchDecoderTest` is the capstone: the real decoder found
 "K1ABC W9XYZ EN37" at freq=1500, dt~=0, snr=-1 (clamped); the Java port
 recovers the same message end to end from the raw buffer.
 
+Phase 7 followed the same approach for MSK144: `lib/msk144sim.f90`
+generated a synthetic "K1ABC W9XYZ EN37" meteor ping (0.12s wide, 1500
+Hz, 40dB SNR), and the real decoder (`mskrtd.f90`, driven directly via a
+small standalone program rather than through `decode_msk144.f90`'s
+`jt9com.f90` parameter block) found the same message against the
+identical buffer via the short-ping decoder, at SNR=24, DT=1.1s. Two
+subroutines the real decode path calls regardless of this phase's scope
+(`msk40spd`, gated off by default flags so never actually invoked; and
+`msk144signalquality`, whose only effects -- adaptive-equalizer
+training and a couple of display-only fields -- don't affect the
+decoded message) were stubbed as no-ops in this harness, not ported,
+the same role `subtractft8`/`subtractft4` played as link-only stand-ins
+in earlier phases. `Msk144BatchDecoderTest` is the capstone: it recovers
+the same message end to end in pure Java, on the first run against the
+real golden vector -- a strong signal that reusing phase 1's proven LDPC
+belief-propagation structure and phase 2's `Packjt77` unmodified, rather
+than building parallel implementations, paid off here.
+
 ## Not yet ported (explicitly out of scope so far)
 
 - **Ordered-statistics decoding (OSD)**, the fallback the real decoder uses
@@ -444,8 +524,17 @@ recovers the same message end to end from the raw buffer.
   (`subtract65.f90`), multi-pass retry, and the JT65v2 compound-callsign
   prefix/suffix message extensions (`getpfx1`/`getpfx2`/`k2grid`/
   `grid2k`/`grid2n`/`n2grid`).
-- Every other mode (MSK144, FT2, FST4/FST4W, Q65), the GUI, rig control,
-  the logbook, and everything else in the original ~350k-line codebase.
+- **MSK144-specific**: the adaptive equalizer/training feature
+  (`msk144signalquality.f90`, `btrain`, `pcoeffs` updates -- `Analytic`
+  always runs with no equalization, the fixed bandpass filter only);
+  shorthand/SWL message decoding (`msk40spd.f90`/`genmsk40.f90`, gated
+  by `bshmsg`/`bswl`, off by default); OSD fallback (`osd128_90.f90`,
+  no equivalent reachable without the deep-decode paths this phase
+  excludes); the "Deep" frame-averaging patterns (the 3rd/4th patterns,
+  4-6 frame coherent combination -- this phase stops at "Normal" depth's
+  first two).
+- Every other mode (FT2, FST4/FST4W, Q65), the GUI, rig control, the
+  logbook, and everything else in the original ~350k-line codebase.
 
 ## Building
 

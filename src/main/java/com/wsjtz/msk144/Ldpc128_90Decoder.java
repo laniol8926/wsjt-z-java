@@ -1,0 +1,171 @@
+package com.wsjtz.msk144;
+
+import com.wsjtz.ft8.ldpc.PlaTanh;
+
+/**
+ * Port of {@code lib/bpdecode128_90.f90}: a log-domain belief-propagation
+ * decoder for MSK144's (128,90) LDPC code. The same algorithm structure
+ * as phase 1's {@code Ldpc174_91Decoder} (reusing {@link PlaTanh}
+ * directly) -- just different dimensions, tables ({@link
+ * Ldpc128_90Tables}), iteration count, early-stop thresholds, and CRC
+ * ({@link Crc13}, 13 bits here vs FT8's 14).
+ */
+final class Ldpc128_90Decoder {
+    private static final int N = Ldpc128_90Tables.N; // 128
+    private static final int M = Ldpc128_90Tables.M; // 38
+    private static final int NCW = Ldpc128_90Tables.NCW; // 3
+    private static final int MAX_ROW = 11;
+    private static final int MAX_ITERATIONS = 10;
+
+    private Ldpc128_90Decoder() {}
+
+    static final class Result {
+        final boolean success;
+        final int[] message77; // valid iff success
+        final int[] codeword; // 128 bits, valid iff success
+        final int nHardError; // -1 if decode failed
+
+        Result(boolean success, int[] message77, int[] codeword, int nHardError) {
+            this.success = success;
+            this.message77 = message77;
+            this.codeword = codeword;
+            this.nHardError = nHardError;
+        }
+
+        static Result failure() {
+            return new Result(false, null, null, -1);
+        }
+    }
+
+    /** @param llr    128 log-likelihood-ratio soft bits (positive favors 1)
+     *  @param apmask 128 a-priori mask entries (always 0 in this project's
+     *                no-AP scope) */
+    static Result decode(double[] llr, int[] apmask) {
+        double[][] toc = new double[M][MAX_ROW];
+        double[][] tov = new double[N][NCW];
+        double[][] tanhtoc = new double[M][MAX_ROW];
+        double[] zn = new double[N];
+        int[] cw = new int[N];
+
+        for (int j = 0; j < M; j++) {
+            int nrw = Ldpc128_90Tables.NRW[j];
+            for (int i = 0; i < nrw; i++) {
+                int bit = Ldpc128_90Tables.NM[j][i] - 1;
+                toc[j][i] = llr[bit];
+            }
+        }
+
+        int ncnt = 0;
+        int nclast = 0;
+
+        for (int iter = 0; iter <= MAX_ITERATIONS; iter++) {
+            for (int i = 0; i < N; i++) {
+                if (apmask[i] != 1) {
+                    double sum = 0;
+                    for (int k = 0; k < NCW; k++) {
+                        sum += tov[i][k];
+                    }
+                    zn[i] = llr[i] + sum;
+                } else {
+                    zn[i] = llr[i];
+                }
+            }
+
+            for (int i = 0; i < N; i++) {
+                cw[i] = zn[i] > 0.0 ? 1 : 0;
+            }
+
+            int ncheck = 0;
+            for (int i = 0; i < M; i++) {
+                int nrw = Ldpc128_90Tables.NRW[i];
+                int synd = 0;
+                for (int k = 0; k < nrw; k++) {
+                    int bit = Ldpc128_90Tables.NM[i][k] - 1;
+                    synd += cw[bit];
+                }
+                if ((synd & 1) != 0) {
+                    ncheck++;
+                }
+            }
+
+            if (ncheck == 0) {
+                int[] decoded90 = new int[90];
+                System.arraycopy(cw, 0, decoded90, 0, 90);
+                if (checkCrc13(decoded90)) {
+                    int[] message77 = new int[77];
+                    System.arraycopy(decoded90, 0, message77, 0, 77);
+                    int nHardError = 0;
+                    for (int i = 0; i < N; i++) {
+                        double v = (2 * cw[i] - 1) * llr[i];
+                        if (v < 0.0) {
+                            nHardError++;
+                        }
+                    }
+                    return new Result(true, message77, cw.clone(), nHardError);
+                }
+            }
+
+            if (iter > 0) {
+                int nd = ncheck - nclast;
+                ncnt = (nd < 0) ? 0 : ncnt + 1;
+                if (ncnt >= 3 && iter >= 5 && ncheck > 10) {
+                    return Result.failure();
+                }
+            }
+            nclast = ncheck;
+
+            for (int j = 0; j < M; j++) {
+                int nrw = Ldpc128_90Tables.NRW[j];
+                for (int i = 0; i < nrw; i++) {
+                    int bit = Ldpc128_90Tables.NM[j][i] - 1;
+                    double value = zn[bit];
+                    for (int kk = 0; kk < NCW; kk++) {
+                        if (Ldpc128_90Tables.MN[bit][kk] - 1 == j) {
+                            value -= tov[bit][kk];
+                        }
+                    }
+                    toc[j][i] = value;
+                }
+            }
+
+            for (int i = 0; i < M; i++) {
+                int nrw = Ldpc128_90Tables.NRW[i];
+                for (int k = 0; k < nrw; k++) {
+                    tanhtoc[i][k] = Math.tanh(-toc[i][k] / 2.0);
+                }
+            }
+
+            for (int j = 0; j < N; j++) {
+                for (int i = 0; i < NCW; i++) {
+                    int ichk = Ldpc128_90Tables.MN[j][i] - 1;
+                    int nrw = Ldpc128_90Tables.NRW[ichk];
+                    double tmn = 1.0;
+                    for (int k = 0; k < nrw; k++) {
+                        int bit = Ldpc128_90Tables.NM[ichk][k] - 1;
+                        if (bit != j) {
+                            tmn *= tanhtoc[ichk][k];
+                        }
+                    }
+                    double y = PlaTanh.compute(-tmn);
+                    tov[j][i] = 2 * y;
+                }
+            }
+        }
+
+        return Result.failure();
+    }
+
+    /** Port of {@code chkcrc13a.f90}: the CRC field (bits 78-90, 1-indexed)
+     * is zeroed before recomputing, matching the "augmented CRC" check
+     * convention. */
+    private static boolean checkCrc13(int[] decoded90) {
+        int received = 0;
+        for (int i = 77; i < 90; i++) {
+            received = (received << 1) | decoded90[i];
+        }
+        int[] message77 = new int[77];
+        System.arraycopy(decoded90, 0, message77, 0, 77);
+        int computed = Crc13.computeForMessage77(message77);
+        return received == computed;
+    }
+}
