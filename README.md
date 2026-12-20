@@ -4,19 +4,23 @@ A from-scratch Java rewrite of `wsjt-z-ai5ii` (a customized WSJT-X/WSJT-Z),
 for portability — no Qt/gfortran/FFTW/Hamlib C++ toolchain to build, just a
 JVM.
 
-**Status: Phases 1-5 complete.** The FT8 mode's LDPC(174,91)
+**Status: Phases 1-6 complete.** The FT8 mode's LDPC(174,91)
 belief-propagation decode core, the standard-message packing layer
 (`packjt77`), the full FT8 sync/demodulation/audio pipeline, FT4 (WSJT-Z's
-faster sibling mode), and now WSPR have all been ported and verified
-against the real, compiled original. The headline milestone from phase 3
-still stands: **a real 15-second audio buffer, decoded to readable text,
+faster sibling mode), WSPR, and now JT65 have all been ported and
+verified against the real, compiled original. The headline milestone from
+phase 3 still stands: **a real audio buffer, decoded to readable text,
 entirely in Java** — `Ft8BatchDecoderTest` feeds in a raw sample buffer and
 gets back `"K1ABC W9XYZ EN37"`, matching what WSJT-Z's own real
 `sync8`/`ft8b` found in the identical buffer. Phase 4 repeats that
-milestone for FT4 (`Ft4BatchDecoderTest`, matching `ft4_decode`), and
-phase 5 repeats it again for WSPR (`WsprBatchDecoderTest`, matching the
-standalone `wsprd` program) — a mode with a completely different channel
-code (convolutional, not LDPC) and message format from FT8/FT4.
+milestone for FT4 (`Ft4BatchDecoderTest`, matching `ft4_decode`), phase 5
+repeats it again for WSPR (`WsprBatchDecoderTest`, matching the standalone
+`wsprd` program, a mode with a completely different channel code
+(convolutional, not LDPC) and message format from FT8/FT4), and phase 6
+repeats it once more for JT65 (`Jt65BatchDecoderTest`) — the largest phase
+yet: a third channel code (Reed-Solomon over GF(64)), a stochastic
+soft-decision decoder, and a multi-stage AFC (frequency/drift/curvature)
+optimizer with no equivalent in any earlier phase.
 
 ## What's ported so far
 
@@ -183,6 +187,63 @@ decoder), no OSD, no signal subtraction -- see "Not yet ported" below.
   in (already downsampled to WSPR's 375 Sa/s -- see below), decoded
   messages out.
 
+**Phase 6 — JT65 mode (batch decode):**
+
+JT65 is WSJT-Z's older, slower (~47s transmission) mode. It adds a third,
+genuinely different channel code (Reed-Solomon(63,12) over GF(64), not
+LDPC or a convolutional code), a stochastic soft-decision decoding
+strategy, a multi-stage AFC (automatic frequency control) optimizer with
+no equivalent in any mode ported so far, and its own older message format
+(`packjt`, shared with JT9/JT4, distinct from `packjt77`). Scoped to
+Mode A only, a single decode pass, no AP, no signal subtraction, and no
+deep/hinted or multi-transmission-averaged decoding -- see "Not yet
+ported" below.
+
+- `com.wsjtz.jt65.Jt65Params` — constants, the 126-bit sync pattern, and
+  the derived data-symbol position tables (`setup65.f90`'s `mdat`/`mdat2`).
+- `com.wsjtz.jt65.SymbolSpectra65` — quarter-symbol-stepped spectra and
+  baseline flattening (`symspec65.f90`/`flat65.f90`), reusing
+  `com.wsjtz.fft.Fft` and phase 3's `SpectrumBaseline.percentile`
+  directly (`pctile` is the same shared Fortran source already ported).
+- `com.wsjtz.jt65.CandidateSearch65` — the candidate search
+  (`sync65.f90`/`xcor.f90`/`slope.f90`/`peakup.f90`): cross-correlates
+  each frequency bin's time series against the sync pattern over a time-
+  lag window, removes a best-fit slope, and picks local maxima.
+- `com.wsjtz.jt65.Downsample65` — downconverts and downsamples
+  (`filbig.f90`/`fil6521.f90`): a big real FFT (cached across candidates,
+  same `newdat`-flag pattern as every downsample routine in this project)
+  plus a hand-tuned frequency-domain filter, then a second FIR decimation
+  stage.
+- `com.wsjtz.jt65.Afc65` — the AFC fit (`afc65b.f90`/`fchisq65.f90`/
+  `ccf2.f90`/`twkfreq65.f90`): a coarse 2D grid search followed by a
+  Powell-style direction-set line-search optimizer, jointly fitting
+  frequency offset and drift by maximizing a sync correlation -- the only
+  numerical-optimization algorithm in this whole project.
+- `com.wsjtz.jt65.SymbolDemod65` — per-symbol demodulation into the
+  most-likely/second-most-likely tone value and reliability, plus a
+  birdie/QRM check (`demod64a.f90`/`chkhist.f90`).
+- `com.wsjtz.jt65.Rs63_12` — Phil Karn's generic Reed-Solomon codec
+  (`lib/ftrsd/{init_rs,encode_rs,decode_rs}.c`), fixed to JT65's GF(64)
+  parameters -- the same Berlekamp-Massey/Chien-search/Forney algorithm
+  family as phase 5's convolutional decoder, just a different code.
+- `com.wsjtz.jt65.Interleave65` — the 7x9 symbol transpose and Gray code
+  (`interleave63.f90`/`graycode.f90`/`graycode65.f90`/`igray.c`).
+- `com.wsjtz.jt65.FtrsdDecoder` — the stochastic soft-decision RS decoder
+  (`lib/ftrsd/ftrsdap.c` + `getpp` from `extract.f90`): hard-decision BM
+  decode first, then up to `ntrials` random reliability-weighted erasure
+  patterns through the RS decoder on failure, scoring each candidate and
+  keeping the best. Its 32-bit linear-congruential PRNG (seeded fresh
+  every call) is ported with Java `int` arithmetic, which wraps at 32
+  bits identically to C's `unsigned int` for multiply/add.
+- `com.wsjtz.jt65.Jt65Message` — the *unpack* direction only of the older
+  `packjt` message module (`unpackmsg`/`unpackcall`/`unpackgrid`/
+  `unpacktext`) -- this project only decodes, and the only place the real
+  decoder calls the pack direction (a-priori message candidates for AP
+  decoding) is out of scope.
+- `com.wsjtz.jt65.Jt65CandidateDecoder`/`Jt65BatchDecoder` — the
+  orchestration from `decode65a.f90`/`decode65b.f90`/`extract.f90`/
+  `jt65_decode.f90`, tying everything together.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
@@ -301,6 +362,40 @@ the correct frequency offset -- caught by comparing against
 `CandidateSearchWspr`'s own golden-vector check before it could propagate
 into a confusing capstone-test failure.
 
+Phase 6 followed the same approach for JT65, compiling and running the
+real `jt65sim` to generate a synthetic "K1ABC W9XYZ EN37" signal at 1500
+Hz (clean, SNR=91), and the real JT65 decoder (`jt65_decode.f90`'s
+`decode`, driven directly rather than through the `jt65`/`jt65_test.f90`
+CLI harness) against the identical buffer. **This phase's test signal
+generation also surfaced an upstream bug**, this time one that only
+shows up at link time rather than compile time: `lib/wrapkarn.c` (the
+Fortran-callable wrapper JT65's own `rs_encode`/`rs_decode` calls go
+through) calls `init_rs_int` with 6 arguments and `decode_rs_int` with 4,
+matching the declarations in `lib/rs.h`/`lib/int.h` -- but the actual
+`init_rs_int`/`decode_rs_int` *implementations* linked against this call
+site in the real build are `lib/ftrsd/{init_rs,decode_rs}.c`, whose real
+signatures take 5 arguments each (no `pad`; an extra `calc_syn` flag).
+Because C doesn't check signatures across separately-compiled translation
+units, this silently "works" on calling conventions that tolerate extra
+unread arguments (the missing `calc_syn` in particular reads whatever
+garbage is in that argument slot) -- fixed in this project's own
+golden-vector harness, not the original source, with a small clean
+wrapper (`rswrap.c`) calling `lib/ftrsd`'s functions with their real
+signatures directly. The full search band (200-4000 Hz) also surfaced a
+real, non-bug property of the original algorithm worth recording: on
+this clean synthetic signal, roughly 240 candidates clear the sync
+threshold across that whole band (mostly weak spectral-leakage artifacts
+from the one real signal), and the real decoder's own 50-candidates-per-
+pass cap -- applied in frequency order, not sync-strength order --
+drops the real ~1500 Hz candidate entirely when it ranks past 50th by
+frequency. Confirmed directly against the real decoder before writing
+the Java test, this phase's capstone test narrows the search band to
+1400-1600 Hz instead (mirroring the real application's own "single
+decode" mode), sidestepping the cap rather than chasing an unrelated
+edge case. `Jt65BatchDecoderTest` is the capstone: the real decoder found
+"K1ABC W9XYZ EN37" at freq=1500, dt~=0, snr=-1 (clamped); the Java port
+recovers the same message end to end from the raw buffer.
+
 ## Not yet ported (explicitly out of scope so far)
 
 - **Ordered-statistics decoding (OSD)**, the fallback the real decoder uses
@@ -339,9 +434,18 @@ into a confusing capstone-test failure.
   decimation with no candidate-dependent frequency translation, unlike
   FT8/FT4's per-candidate downconvert — no real algorithm there to port,
   so `WsprBatchDecoder` takes already-downsampled I/Q arrays directly).
-- Every other mode (JT65, MSK144, FT2, FST4/FST4W, Q65), the GUI, rig
-  control, the logbook, and everything else in the original ~350k-line
-  codebase.
+- **JT65-specific**: AP decoding (`ljt65apon`), deep/hinted decoding
+  (`hint65.f90`, `ndepth` bit 32), multi-transmission averaging
+  (`avg65`, `ndepth` bit 16 -- needs state persisted across many calls,
+  out of scope the same way the live-streaming orchestrators were for
+  every mode so far), VHF/EME mode (`bVHF`, `sh65.f90`, `lorentzian.f90`
+  -- a specialized meteor-scatter/EME configuration), JT65 Mode B and C
+  (`nsubmode=1,2`, wider-tone-spacing variants), signal subtraction
+  (`subtract65.f90`), multi-pass retry, and the JT65v2 compound-callsign
+  prefix/suffix message extensions (`getpfx1`/`getpfx2`/`k2grid`/
+  `grid2k`/`grid2n`/`n2grid`).
+- Every other mode (MSK144, FT2, FST4/FST4W, Q65), the GUI, rig control,
+  the logbook, and everything else in the original ~350k-line codebase.
 
 ## Building
 

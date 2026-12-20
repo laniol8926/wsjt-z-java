@@ -1,0 +1,5 @@
+ndecoded=2
+message=K1ABC W9XYZ EN37
+freq=1500
+dt=   -0.0002
+snr=-1
