@@ -30,13 +30,29 @@ test {
     useJUnitPlatform()
 }
 
-tasks.register('ft8encodeScripts', CreateStartScripts) {
-    mainClass = 'com.wsjtz.cli.Ft8Encode'
-    applicationName = 'ft8encode'
-    outputDir = tasks.named('startScripts').get().outputDir
-    classpath = tasks.named('startScripts').get().classpath
-}
+// Every mode's decode/encode CLI beyond the primary one (ft8decode, wired
+// via the application{} block above) gets its own start script here, all
+// sharing the one jar/classpath.
+def extraClis = [
+    'ft8encode' : 'com.wsjtz.cli.Ft8Encode',
+    'ft4decode' : 'com.wsjtz.cli.Ft4Decode',
+    'jt65decode': 'com.wsjtz.cli.Jt65Decode',
+    'msk144decode': 'com.wsjtz.cli.Msk144Decode',
+    'q65decode' : 'com.wsjtz.cli.Q65Decode',
+    'ft2decode' : 'com.wsjtz.cli.Ft2Decode',
+    'fst4decode': 'com.wsjtz.cli.Fst4Decode',
+    'fst4wdecode': 'com.wsjtz.cli.Fst4wDecode',
+    'wsprdecode': 'com.wsjtz.cli.WsprDecode',
+]
 
-tasks.named('installDist').configure {
-    dependsOn('ft8encodeScripts')
+extraClis.each { name, clazz ->
+    tasks.register("${name}Scripts", CreateStartScripts) {
+        mainClass = clazz
+        applicationName = name
+        outputDir = tasks.named('startScripts').get().outputDir
+        classpath = tasks.named('startScripts').get().classpath
+    }
+    tasks.named('installDist').configure {
+        dependsOn("${name}Scripts")
+    }
 }
