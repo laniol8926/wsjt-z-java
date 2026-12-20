@@ -29,3 +29,14 @@ dependencies {
 test {
     useJUnitPlatform()
 }
+
+tasks.register('ft8encodeScripts', CreateStartScripts) {
+    mainClass = 'com.wsjtz.cli.Ft8Encode'
+    applicationName = 'ft8encode'
+    outputDir = tasks.named('startScripts').get().outputDir
+    classpath = tasks.named('startScripts').get().classpath
+}
+
+tasks.named('installDist').configure {
+    dependsOn('ft8encodeScripts')
+}
