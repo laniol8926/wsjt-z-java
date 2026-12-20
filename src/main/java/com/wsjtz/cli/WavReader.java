@@ -15,10 +15,10 @@ import java.nio.file.Path;
  * RIFF chunks properly (rather than assuming a fixed 44-byte header) so
  * it tolerates extra chunks some WAV writers add.
  */
-final class WavReader {
+public final class WavReader {
     private WavReader() {}
 
-    static double[] readAsDoubles(Path path) throws IOException {
+    public static double[] readAsDoubles(Path path) throws IOException {
         byte[] bytes;
         try (InputStream in = Files.newInputStream(path)) {
             bytes = in.readAllBytes();

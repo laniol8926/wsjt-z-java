@@ -4,11 +4,14 @@ A from-scratch Java rewrite of `wsjt-z-ai5ii` (a customized WSJT-X/WSJT-Z),
 for portability — no Qt/gfortran/FFTW/Hamlib C++ toolchain to build, just a
 JVM.
 
-**Status: Phases 1-16 complete.** The FT8 mode's LDPC(174,91)
+**Status: Phases 1-17 complete.** The FT8 mode's LDPC(174,91)
 belief-propagation decode core, the standard-message packing layer
 (`packjt77`), the full FT8 sync/demodulation/audio pipeline, FT4 (WSJT-Z's
-faster sibling mode), WSPR, JT65, MSK144, Q65, FT2, FST4, and now FST4W
-have all been ported and verified against the real, compiled original. The headline milestone
+faster sibling mode), WSPR, JT65, MSK144, Q65, FT2, FST4, and FST4W
+have all been ported and verified against the real, compiled original.
+Phase 17 took the first step beyond the decode library itself: a live
+app (`wsjtzui`) integrated with the `zbitxd` ham-radio daemon already
+running on this project's own development SBC. The headline milestone
 from phase 3 still stands: **a real audio buffer, decoded to readable
 text, entirely in Java** — `Ft8BatchDecoderTest` feeds in a raw sample
 buffer and gets back `"K1ABC W9XYZ EN37"`, matching what WSJT-Z's own real
@@ -886,6 +889,59 @@ attempts OSD; this phase ports it rather than reversing anything.
 - `com.wsjtz.fst4w.Fst4wCandidateDecoder` — its decode call switched to
   the hybrid overload, `maxOsd=2, norder=3`.
 
+**Phase 17 — a live app on the Quadra SBC (zbitxd integration):**
+
+The first step of the broader cross-platform goal (Java/Python3 on this
+Linux SBC, Windows 10 32/64-bit, a Pi Zero 2W, and Android), and the
+first time this project produces something other than a decode
+library/CLI. This machine already runs a production ham-radio daemon,
+`zbitxd` (the sBitx project) — confirmed directly from `strings
+/usr/local/bin/zbitxd` and the existing `jt9_bridge.py` already
+installed here — which dumps a ready-to-decode 12kHz mono 16-bit WAV
+per completed FT8/FT4 Rx slot to `/tmp/zbitxd_jt9_slot_<toggle>_
+<HHMMSS>_<FT4|FT8>.wav` and accepts decodes back over a local TCP port
+(`FT8CONTINUE <message>` on `127.0.0.1:8081`). `jt9_bridge.py` already
+does exactly this with the real Fortran `jt9` as a second decoder
+merged into zbitxd's own. This phase adds the Java-engine equivalent —
+riding entirely on infrastructure that already exists, with no new
+audio capture or rig control code.
+
+- `com.wsjtz.app.SlotWavWatcher` — polls a directory for that exact
+  filename pattern and decodes each new one in-process via the
+  existing `Ft8BatchDecoder`/`Ft4BatchDecoder` (the same calls
+  `ft8decode`/`ft4decode` make). Measured directly on this hardware, a
+  real full-band FT8 decode takes ~25s — comparable to the real `jt9`'s
+  own measured 15-40s on the same class of machine (`jt9_bridge.py`'s
+  own comments) — so new files are decoded on a small bounded thread
+  pool (sized `cpu_count - 1`, same reasoning as that script's
+  `MAX_CONCURRENT_JT9`) rather than blocking discovery of later slots.
+  Never deletes the WAV itself — that stays zbitxd/`jt9_bridge.py`'s
+  job; this is purely an additional reader.
+- `com.wsjtz.app.ZbitxdFeeder` — sends a decode to zbitxd via
+  `FT8CONTINUE`, one fresh TCP connection per line (mirrors
+  `jt9_bridge.py`'s own `send_ft8continue`, for the same reason: that
+  daemon's `recv()` loop truncates at the first `\r`/`\n` it sees in a
+  single `recv()` call).
+- `com.wsjtz.app.BandActivityPanel` — a Swing recreation of the real
+  WSJT-Z main window's "Band Activity" pane (`widgets/mainwindow.ui`'s
+  `lh_decodes_title_label`/`lh_decodes_headings_label`/
+  `decodedTextBrowser`), matching its title text, fixed-width column
+  heading string, default monospace "Courier, 10" content font
+  (`Configuration.cpp`'s own default), and gray heading-row background
+  — not a clone of the rest of the real window (QSO controls, logging,
+  frequency dial, menus, the paired "Rx Frequency" pane tied to an
+  active QSO), none of which exist in this port yet.
+- `com.wsjtz.app.WsjtzApp` (new CLI entry point, `wsjtzui`) — wires
+  `SlotWavWatcher` to the UI panel and/or `ZbitxdFeeder` depending on
+  `--headless`/`--feed-zbitxd` flags; run with both the UI showing and
+  `--feed-zbitxd` off, it's a pure viewer; run `--headless
+  --feed-zbitxd` (as a systemd unit alongside the existing
+  `jt9-bridge.service`), it's a third decoder merged into zbitxd,
+  exactly like `jt9_bridge.py` but for this Java port instead of
+  Fortran `jt9` — run alongside it for now, not replacing it; retiring
+  `jt9_bridge.py` once that live comparison builds confidence is a
+  possible future phase, not this one.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
@@ -1430,8 +1486,10 @@ mode's existing (BP-succeeds) decode behavior.
   rarer forms, scoped out the same way phase 2 scoped out non-standard
   `packjt77` message types, leaving only WSPR Type 1 ("CALL GRID dBm")
   ported.
-- Every other mode, the GUI, rig control, the logbook, and everything
-  else in the original ~350k-line codebase.
+- Every other mode, rig control, the logbook, QSO automation/macros,
+  and everything else in the original ~350k-line codebase. Phase 17's
+  `wsjtzui` recreates one pane of the real GUI (Band Activity, as a
+  live decode viewer) — not the window around it.
 
 ## Building
 
@@ -1442,3 +1500,22 @@ mode's existing (BP-succeeds) decode behavior.
 Requires Java 17+. The Gradle wrapper pins a modern Gradle version (8.10);
 the system `gradle` on this machine is a much older 4.4.1 that doesn't
 support this build's syntax, so always use `./gradlew`, not `gradle`.
+
+### Running the live app (`wsjtzui`)
+
+```
+./gradlew installDist
+build/install/ft8decode/bin/wsjtzui                              # viewer, default /tmp watch dir
+build/install/ft8decode/bin/wsjtzui --headless --feed-zbitxd     # bridge mode, no window
+```
+
+(All CLI tools, including `wsjtzui`, land under `build/install/ft8decode/
+bin/` — that directory is just named after the primary `application{}`
+entry point, it's not FT8-specific.) `--watch-dir PATH` points it at a
+directory other than `/tmp`; `--zbitxd-host`/`--zbitxd-port` override
+where `--feed-zbitxd` sends decodes (default `127.0.0.1:8081`, zbitxd's
+own real port). To run it alongside the existing `jt9-bridge.service`
+as a systemd unit, see `systemd/java-bridge.service` (not installed by
+this project — requires root; `sudo cp systemd/java-bridge.service
+/etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl
+enable --now java-bridge.service`).

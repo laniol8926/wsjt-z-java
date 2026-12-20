@@ -1,0 +1,14 @@
+[Unit]
+Description=Java (wsjt-z-java) decoder-merge bridge for zbitxd
+After=zbitxd.service
+Wants=zbitxd.service
+
+[Service]
+Type=simple
+User=quadra
+ExecStart=/home/quadra/wsjt-z-java/build/install/ft8decode/bin/wsjtzui --headless --feed-zbitxd
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -43,6 +43,7 @@ def extraClis = [
     'fst4decode': 'com.wsjtz.cli.Fst4Decode',
     'fst4wdecode': 'com.wsjtz.cli.Fst4wDecode',
     'wsprdecode': 'com.wsjtz.cli.WsprDecode',
+    'wsjtzui'   : 'com.wsjtz.app.WsjtzApp',
 ]
 
 extraClis.each { name, clazz ->
