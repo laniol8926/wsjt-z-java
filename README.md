@@ -4,7 +4,7 @@ A from-scratch Java rewrite of `wsjt-z-ai5ii` (a customized WSJT-X/WSJT-Z),
 for portability — no Qt/gfortran/FFTW/Hamlib C++ toolchain to build, just a
 JVM.
 
-**Status: Phases 1-13 complete.** The FT8 mode's LDPC(174,91)
+**Status: Phases 1-14 complete.** The FT8 mode's LDPC(174,91)
 belief-propagation decode core, the standard-message packing layer
 (`packjt77`), the full FT8 sync/demodulation/audio pipeline, FT4 (WSJT-Z's
 faster sibling mode), WSPR, JT65, MSK144, Q65, FT2, FST4, and now FST4W
@@ -59,7 +59,12 @@ independent), this phase ports the real decoder's full `ndepth=3`
 configuration: the hybrid LDPC decode (reusing phase 12 unmodified),
 `subtractft4`'s matched-filter signal subtraction (new GFSK waveform
 synthesis and an `erf` port this project has never needed before), and
-the 3-pass candidate-search/subtract loop itself.
+the 3-pass candidate-search/subtract loop itself. Phase 14 repeats the
+OSD capability addition once more for WSPR -- a genuinely different
+channel code (a K=32 convolutional code, not LDPC) and OSD depth
+(`ndeep=4`, the real GUI's own default, needing a preprocessing stage
+FT8/FT4's OSD never exercised), so none of phases 12/13's OSD code is
+reusable, only the overall search shape.
 
 ## What's ported so far
 
@@ -196,8 +201,9 @@ instead, with its own channel code (a K=32, rate-1/2 convolutional code,
 decoded with the Fano sequential decoder -- not LDPC belief propagation)
 and its own message format (`unpack50`/`unpackcall`/`unpackgrid`/
 `unpackpfx`, a 50-bit Type 1/2/3 scheme entirely unrelated to
-`packjt77`). Scoped to a single decode pass, Fano-only (no Jelinek stack
-decoder), no OSD, no signal subtraction -- see "Not yet ported" below.
+`packjt77`). Scoped to a single decode pass (no Jelinek stack decoder),
+no signal subtraction -- see "Not yet ported" below. Decoding was
+Fano-only through phase 13; phase 14 added an OSD fallback (see below).
 
 - `com.wsjtz.wspr.WsprParams` — constants and the 162-bit `pr3` sync
   vector (`wsprd.c`).
@@ -226,7 +232,7 @@ decoder), no OSD, no signal subtraction -- see "Not yet ported" below.
 - `com.wsjtz.wspr.WsprCandidateDecoder` — the coarse (freq, time, drift)
   search, the `sync_and_demodulate`-based refinement sequence, the
   jittered-shift retry loop, and Fano decode + unpack, from `wsprd.c`'s
-  `main()`.
+  `main()`. Phase 14 later added an OSD fallback here (see below).
 - `com.wsjtz.wspr.WsprBatchDecoder` — ties it together: idat/qdat buffers
   in (already downsampled to WSPR's 375 Sa/s -- see below), decoded
   messages out.
@@ -714,6 +720,37 @@ combination the original never produces.
   nothing; skip pass 3 if pass 2 added nothing new) using its own
   decode list's size as `ndecodes`.
 
+**Phase 14 — OSD support for WSPR:**
+
+WSPR's OSD (`osdwspr.f90`) is structurally unlike FT8/FT4's: it's a
+free user-selectable CLI depth (`wsprd -o n`, 0<=n<=5), not a value the
+code hardcodes, and its channel code is a K=32 convolutional code (not
+LDPC), so none of phase 12/13's LDPC-specific OSD code is reusable here
+-- only the overall reliability-sort/Gaussian-elimination/weight-
+escalation search *shape* carries over. The real WSJT-X GUI's own
+default ("Medium"/"Deepest Decode") invokes `wsprd -o 4`, which this
+phase targets (confirmed from `widgets/mainwindow.cpp`) rather than a
+simpler but less representative depth.
+
+- `com.wsjtz.wspr.OsdWspr` — the OSD decoder (`N=162, K=50`), restricted
+  to `ndeep=4` (`nord=2, npre1=1, npre2=1, nt=66, ntheta=22, ntau=16`) --
+  the only depth the real GUI's default path ever uses. Its generator
+  matrix is built directly from a fixed 64-bit table `cshift`ed by 2 per
+  row (a convolutional-code generator, not an LDPC-style unit-vector
+  encoding), new work not reusable from `Osd174_91`. `npre2=1` needed
+  porting the original's second preprocessing stage (`boxit`/`fetchit`,
+  a hand-rolled hash table with a stateful `reset`/`lastpat`/`inext`
+  enumeration protocol, because Fortran has no generic containers) --
+  replaced here with a plain `Map<Integer, List<int[]>>` built once per
+  call, reproducing the identical set of column pairs at each lookup
+  without the stateful machinery.
+- `com.wsjtz.wspr.WsprCandidateDecoder` — when Fano fails, now builds
+  centered symbols, calls `OsdWspr.decode`, and re-expresses the
+  corrected codeword as saturated soft symbols (`255*cw[i]`) fed back
+  through `FanoDecoder` (which then trivially succeeds) -- matching
+  `wsprd.c`'s own wiring exactly, including reusing `FanoDecoder`/
+  `WsprMessage` completely unmodified.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
@@ -1073,13 +1110,38 @@ no changes and still passes unmodified, confirming the multi-pass loop's
 early-exit correctly collapses back to a single effective pass when
 there's nothing left to subtract.
 
+Phase 14 reused this project's own prior `wsprsim`/`wsprd` scratchpad
+harnesses directly rather than rebuilding from scratch -- `osdwspr.o`
+had already been compiled there, left over from phase 5's own
+exploration. Rather than engineering a bit-level corruption (phase
+12/13's recipe), WSPR's own weak-signal regime turned out reachable
+directly: an SNR sweep (-26 to -30dB, 20 real `wsprsim`-generated noise
+realizations each) over a real "K1ABC FN42 37" signal, run through the
+real `wsprd` binary with and without `-o 4`, found exactly one case (of
+100 trials) where Fano alone fails and OSD succeeds. Instrumenting a
+local `wsprd.c` copy to print `fsymbs`/`cw`/`nhardmin`/`dmin` -- and
+which of the 5 OSD attempts the real jittered retry loop made actually
+succeeded -- gave a real, reproducible standalone golden vector,
+verified directly against a real `osdwspr` call bypassing `wsprd`'s own
+wrapping entirely. `OsdWspr` matched it exactly on the first attempt,
+including the `npre2=1` box/fetch rewrite -- the `Map`-based
+reimplementation finding the identical winning codeword the original's
+hand-rolled hash table does confirms the simplification preserves
+behavior, not just simplifies code. `WsprHybridOsdTest` then carried the
+same captured symbols one step further than `OsdWsprTest` alone,
+exercising the full fallback wiring `WsprCandidateDecoder` now uses
+(Fano fails, OSD corrects, Fano re-succeeds, unpack) and recovering
+"K1ABC FN42 37" exactly. The existing `WsprBatchDecoderTest` needed no
+changes and still passes, confirming OSD is purely an additive fallback
+for signals Fano already handles.
+
 ## Not yet ported (explicitly out of scope so far)
 
-- **Ordered-statistics decoding (OSD) for modes other than FT8/FT4** —
-  phases 12 and 13 ported `osd174_91.f90`'s use in `ft8b.f90`/
-  `ft4_decode.f90` (see above); every other mode's own OSD
-  (`osd240_101.f90`/`osd240_74.f90`/`osd128_90.f90`/`osdwspr.f90`) remains
-  unported, each still bp-only (or Fano-only for WSPR) as noted below.
+- **Ordered-statistics decoding (OSD) for modes other than FT8/FT4/WSPR**
+  — phases 12-14 ported `osd174_91.f90`'s use in `ft8b.f90`/
+  `ft4_decode.f90` and `osdwspr.f90`'s use in `wsprd.c` (see above);
+  every other mode's own OSD (`osd240_101.f90`/`osd240_74.f90`/
+  `osd128_90.f90`) remains unported, each still bp-only as noted below.
 - **The rest of `packjt77`**: DXpedition mode, ARRL Field Day, RTTY contest,
   EU VHF contest, telemetry, and the "nonstandard call + one hashed call"
   message types (`pack77_01`/`03`/`06`/`3`/`4`/`5`). A message that would
@@ -1108,8 +1170,8 @@ there's nothing left to subtract.
 - Reading real WAV/`.c2` files — the batch decoders take raw sample
   arrays; nothing in this project parses a `.wav` header yet.
 - **WSPR-specific**: the Jelinek stack decoder (`jelinek.c`, opt-in via
-  `-J`, Fano is the default), `osdwspr.f90`/OSD (opt-in via `-o`, off by
-  default), `subtract_signal`/`subtract_signal2` and multi-pass
+  `-J`, Fano is the default; OSD at `ndeep=4` is now supported, see phase
+  14 above), `subtract_signal`/`subtract_signal2` and multi-pass
   orchestration (`nblocksize>1` variants only reachable in multi-pass
   mode), WSPR-15 (`wspr_type=15`, a slower variant of the same
   algorithms), and the resampling from 12000 to 375 Sa/s itself (a plain

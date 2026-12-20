@@ -7,7 +7,15 @@ package com.wsjtz.wspr;
  * refinement sequence, the jittered-shift retry loop feeding the Fano
  * decoder, and message unpacking. Scoped to a single decode pass
  * (`ipass=0`'s parameters: `maxdrift=4`, `minsync2=0.12`, `nblocksize=1`),
- * no OSD, no signal subtraction -- see the project README.
+ * no signal subtraction -- see the project README.
+ *
+ * <p>Phase 14 added an OSD fallback matching {@code wsprd.c}'s own wiring
+ * exactly: when Fano fails, {@link OsdWspr} (at {@code ndeep=4}, the real
+ * WSJT-X GUI's own default) is tried on the centered symbols, and its
+ * corrected codeword -- re-expressed as saturated soft symbols
+ * ({@code 255*cw[i]}) -- is fed back through {@link FanoDecoder} (which
+ * then trivially succeeds) to produce the final decoded data, exactly as
+ * {@code wsprd.c} does.
  */
 final class WsprCandidateDecoder {
     private static final int IIFAC = 8;
@@ -173,6 +181,18 @@ final class WsprCandidateDecoder {
             if (rms > MINRMS) {
                 WsprInterleave.deinterleave(symbols);
                 FanoDecoder.Result fano = FanoDecoder.decode(symbols, 81, METTAB, DELTA, MAXCYCLES);
+                if (!fano.success) {
+                    double[] fsymbs = new double[WsprParams.NN];
+                    for (int i = 0; i < WsprParams.NN; i++) {
+                        fsymbs[i] = symbols[i] - 128.0;
+                    }
+                    OsdWspr.Result osd = OsdWspr.decode(fsymbs, new int[WsprParams.NN], 4);
+                    int[] correctedSymbols = new int[WsprParams.NN];
+                    for (int i = 0; i < WsprParams.NN; i++) {
+                        correctedSymbols[i] = 255 * osd.codeword[i];
+                    }
+                    fano = FanoDecoder.decode(correctedSymbols, 81, METTAB, DELTA, MAXCYCLES);
+                }
                 if (fano.success) {
                     WsprMessage.Unpacked unpacked = WsprMessage.unpack(fano.data, hashTable);
                     return new Decoded(unpacked, f1);
