@@ -4,14 +4,14 @@ A from-scratch Java rewrite of `wsjt-z-ai5ii` (a customized WSJT-X/WSJT-Z),
 for portability — no Qt/gfortran/FFTW/Hamlib C++ toolchain to build, just a
 JVM.
 
-**Status: Phases 1-7 complete.** The FT8 mode's LDPC(174,91)
+**Status: Phases 1-8 complete.** The FT8 mode's LDPC(174,91)
 belief-propagation decode core, the standard-message packing layer
 (`packjt77`), the full FT8 sync/demodulation/audio pipeline, FT4 (WSJT-Z's
-faster sibling mode), WSPR, JT65, and now MSK144 have all been ported and
-verified against the real, compiled original. The headline milestone from
-phase 3 still stands: **a real audio buffer, decoded to readable text,
-entirely in Java** — `Ft8BatchDecoderTest` feeds in a raw sample buffer and
-gets back `"K1ABC W9XYZ EN37"`, matching what WSJT-Z's own real
+faster sibling mode), WSPR, JT65, MSK144, and now Q65 have all been ported
+and verified against the real, compiled original. The headline milestone
+from phase 3 still stands: **a real audio buffer, decoded to readable
+text, entirely in Java** — `Ft8BatchDecoderTest` feeds in a raw sample
+buffer and gets back `"K1ABC W9XYZ EN37"`, matching what WSJT-Z's own real
 `sync8`/`ft8b` found in the identical buffer. Phase 4 repeats that
 milestone for FT4 (`Ft4BatchDecoderTest`, matching `ft4_decode`), phase 5
 repeats it again for WSPR (`WsprBatchDecoderTest`, matching the standalone
@@ -20,10 +20,15 @@ repeats it again for WSPR (`WsprBatchDecoderTest`, matching the standalone
 repeats it once more for JT65 (`Jt65BatchDecoderTest`) — the largest phase
 yet: a third channel code (Reed-Solomon over GF(64)), a stochastic
 soft-decision decoder, and a multi-stage AFC (frequency/drift/curvature)
-optimizer with no equivalent in any earlier phase — and phase 7 repeats it
-for MSK144 (`Msk144BatchDecoderTest`), the fast meteor-scatter mode: the
-first mode since FT8/FT4 to reuse `packjt77` and an LDPC-family decoder
-wholesale rather than needing its own parallel implementation.
+optimizer with no equivalent in any earlier phase — phase 7 repeats it for
+MSK144 (`Msk144BatchDecoderTest`), the fast meteor-scatter mode: the first
+mode since FT8/FT4 to reuse `packjt77` and an LDPC-family decoder
+wholesale rather than needing its own parallel implementation — and phase
+8 repeats it once more for Q65 (`Q65BatchDecoderTest`), the most
+structurally novel phase yet: a **non-binary** belief-propagation decoder
+over GF(64), using probability-distribution messages and a Fast
+Walsh-Hadamard Transform for check-node convolution instead of the
+log-domain binary LDPC used by every other channel code in this project.
 
 ## What's ported so far
 
@@ -306,6 +311,88 @@ adaptive equalization/training, no shorthand/SWL messages, no OSD -- see
   buffer, not a persistent real-time state machine) and `mskrtd.f90`'s
   per-block orchestration.
 
+**Phase 8 — Q65 mode (batch decode):**
+
+Q65 is WSJT-Z's EME/weak-signal mode. Its channel code is a **non-binary**
+Repeat-and-Accumulate LDPC code ("QRA", by Nico Palermo IV3NWV/
+Microtelecom) over GF(64), decoded by non-binary belief propagation using
+per-symbol *probability distributions* and a Fast Walsh-Hadamard Transform
+for efficient check-node convolution — genuinely different from the
+log-domain binary LDPC family every other channel code in this project
+uses. It also adds a "fast fading" channel model (a small search over an
+assumed Doppler-spread bandwidth) with no equivalent in any earlier phase.
+Scoped to a single sync candidate at minimal search depth (no AP, no
+full-codeword-list decoding, no multi-transmission averaging, no drift
+search, no fine idf/idt re-search fallback) — see "Not yet ported" below.
+
+- `com.wsjtz.q65.Q65Params` — the T/R-period/submode mode-space table
+  (`q65params.f90`) and the fast-fading bandwidth search range at minimal
+  depth (`q65_decode.f90`).
+- `com.wsjtz.q65.QraCode` — the QRA(15,65) code's tables (accumulator
+  indices/weights, GF(64) log/antilog, message weights/degrees/indices,
+  the symbol permutation matrix), transcribed via a parsing script from
+  `qra15_65_64_irr_e23.c` like phase 1's LDPC tables. The code is named
+  for its *raw* dimensions (K=15, N=65); it's used with a punctured
+  12-bit CRC (2 symbols, both never transmitted), so the externally
+  visible message/codeword lengths this project actually works with are
+  K=13 (78 bits) and N=63.
+- `com.wsjtz.q65.Fwht64`/`QraExtrinsicDecoder` — the non-binary
+  belief-propagation decoder (`qra_extrinsic`/`qra_mapdecode` in
+  `qracodes.c`): check-node combination via Walsh-Hadamard-transformed
+  probability-distribution convolution, specialized to the fixed M=64
+  alphabet this project only ever needs (no need for the original's
+  per-size dispatch across every power of two up to 64).
+- `com.wsjtz.q65.QraEncoder` — the GF(64) RA accumulator encoder
+  (`qra_encode`'s ungrouped path, the only one this code uses) plus the
+  CRC-12 (`_q65_crc12`) — not a TX feature here, but load-bearing:
+  `Q65Decoder` re-encodes after a successful decode to reconstruct the
+  full codeword for the Es/No estimate.
+- `com.wsjtz.q65.FadeLorentzTable`/`FastFadingIntrinsics` — per-tone soft
+  probabilities from received energies under the Lorentzian fading model
+  (`q65_intrinsics_fastfading`; the alternative Gaussian model and the
+  non-fading AWGN intrinsic computation are never actually invoked by
+  the real call site, so neither is ported).
+- `com.wsjtz.q65.Q65Decoder` — ties the codec together
+  (`q65_decode`): depuncture the 2 CRC symbols into a uniform
+  distribution, run the BP decoder, MAP-decide, verify the CRC, re-encode
+  on success, and estimate Es/No (`q65_esnodb_fastfading`).
+- `com.wsjtz.q65.Q65SymbolSpectrum` — the oversampled (8 time-steps per
+  symbol) power spectrum (`q65_symspec`). Surfaced a real subtlety: the
+  original stores each window's samples two at a time via `c0(k)=
+  cmplx(xx,yy)` and calls `four2a` with `iform=0`, which looks like a
+  "pack two reals as one complex sample" trick but is actually just a
+  storage convenience for a *plain real-to-complex* FFT of the window's
+  samples in their original order (confirmed by reading `four2a.f90`'s
+  own FFTW dispatch, and by matching a real-to-complex FFT — not a
+  complex-pair-packed one — against real `q65_symspec` output).
+- `com.wsjtz.q65.Q65Baseline` — percentile-baseline normalization and
+  fast-AGC clipping (from `q65_dec0`), reusing phase 1's
+  `SpectrumBaseline.percentile`. Reproduces a real quirk in the original:
+  its percentile sample count is `ii2-ii1+1*jz`, which by Fortran
+  operator precedence is `(ii2-ii1)+jz`, not the full slice size
+  `(ii2-ii1+1)*jz` — almost certainly an unintended bug upstream, but
+  reproduced exactly since it changes which samples the percentile sees
+  and so the exact baseline value a real decode depends on.
+- `com.wsjtz.q65.Q65Sync` — the sync/candidate search (`q65_ccf_22`):
+  correlates the spectrum against the 22 known sync-tone positions over
+  a time-lag window, specialized to `max_drift=0` (this phase's scope
+  excludes the drift search).
+- `com.wsjtz.q65.Q65S1ToS3` — extracts one candidate's 63 data-symbol
+  energy blocks from the full spectrum and removes birdies
+  (`q65_s1_to_s3`/`q65_bzap`).
+- `com.wsjtz.q65.Q65Message` — the 13-symbol &lt;-&gt; 77-bit `packjt77`
+  reshape every real call site uses (`write(c77,1000) dat4(1:12),
+  dat4(13)/2`), reusing phase 2's `Packjt77`/`CallsignHashTable`
+  unmodified. The reshape's one subtlety — appending a zero bit to pad
+  77 bits to 78 (=13 six-bit symbols) before encoding, confirmed against
+  `get_q65_tones` in `q65_encoding_modules.f90` (`dgen(13)=2*dgen(13)
+  !Convert 77-bit to 78-bit payload`) — surfaced as a real bug in this
+  project's own golden-vector generator (see below), not in the port
+  itself, which was written correctly from the start.
+- `com.wsjtz.q65.Q65BatchDecoder` — ties it together, mirroring the
+  primary (non-fallback) path through `q65_dec0`/`q65_dec_q012`: a raw
+  sample buffer in, a decoded message out.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
@@ -476,6 +563,55 @@ real golden vector -- a strong signal that reusing phase 1's proven LDPC
 belief-propagation structure and phase 2's `Packjt77` unmodified, rather
 than building parallel implementations, paid off here.
 
+Phase 8 followed the same approach for Q65, in a throwaway harness built
+from `qracodes.c`/`q65.c`/`q65_subs.c`/`qra15_65_64_irr_e23.c`/
+`fadenlorentz.c`/`q65.f90`/`q65_decode.f90` plus their real dependencies
+(`packjt77`, `pctile`, `indexx`, `four2a`, `timer_module`, `db`,
+`smo121`, `shell`). Verified bottom-up, each step against real compiled
+output: a standalone Fortran/C driver (`q65_roundtrip.f90`) called the
+real `q65_enc`/`q65_intrinsics_ff`/`q65_dec` directly for a clean and a
+noisy ("K1ABC W9XYZ EN37", submode A, Gaussian-noise energies at a fixed
+seed) codeword, giving `QraEncoderTest`/`QraExtrinsicDecoderTest`/
+`FastFadingIntrinsicsTest`/`Q65DecoderTest` real golden vectors for the
+codec stack without needing any DSP code at all. **This surfaced a real
+bug in the test harness itself** (not this port): copying the encode-side
+`read(c77,1000) x` pattern from a stale reference test file
+(`q65_ftn_test.f90`, whose `q65_dec` call signature doesn't even match
+the current `q65_subs.c`) reads the message's last 5 bits directly as a
+0-31 value instead of first padding with a zero bit to 78 bits as the
+real encoder does (`get_q65_tones`'s `dgen(13)=2*dgen(13) !Convert
+77-bit to 78-bit payload`) -- silently halving the 13th symbol and
+producing a self-consistent but wrong codeword. Caught by `Q65MessageTest`
+failing against an independently-known-correct bit string (the same
+"K1ABC W9XYZ EN37" pack77 bits captured in phase 7's MSK144 golden
+vector), fixed in the harness, and cross-confirmed by `q65sim` producing
+the identical corrected codeword independently.
+
+For the DSP layer, a Q65-60A signal ("K1ABC W9XYZ EN37", 1500 Hz,
+SNR=-10dB, no drift, no Doppler spread) was generated by compiling and
+running the real `q65sim`, and a minimal driver calling `q65_dec0`
+directly (with this phase's exact scope baked into the module state:
+`ncw=0`, `npasses=0`, `max_drift=0`) decoded it, reporting DT=-0.150,
+freq=1500.000 Hz and the exact original message. **This surfaced a second,
+more interesting subtlety**, this time in correctly reading `q65_symspec`
+itself: its `c0(k)=cmplx(xx,yy)` packing looks like the classic
+"pack two real samples into one complex sample" trick for computing a
+real FFT via a half-size complex one, but reading `four2a.f90`'s own
+FFTW dispatch shows the call uses `iform=0` (`sfftw_plan_dft_r2c_1d`) --
+a genuine real-to-complex transform of the *original* sample order, not
+of complex pairs at all; the `cmplx()` packing is purely a storage
+convenience (a Fortran COMPLEX's two reals sit consecutively in memory).
+An initial complex-pair-packed implementation computed something
+numerically plausible but wrong; matching a plain real-to-complex FFT of
+the raw window against a real `q65_symspec` dump (`Q65SymbolSpectrumTest`)
+caught the difference immediately. `Q65SyncTest` then caught a second,
+smaller miss -- the sync search's lag result only matched once the real
+decoder's own baseline-normalization/fast-AGC step (`Q65Baseline`,
+reusing phase 1's `SpectrumBaseline.percentile`) was applied first, not
+just the raw spectrum. `Q65BatchDecoderTest` is the capstone: it recovers
+"K1ABC W9XYZ EN37" at freq=1500.000 Hz, dt=-0.150, end to end from the
+raw buffer, matching the real decoder exactly.
+
 ## Not yet ported (explicitly out of scope so far)
 
 - **Ordered-statistics decoding (OSD)**, the fallback the real decoder uses
@@ -533,7 +669,19 @@ than building parallel implementations, paid off here.
   excludes); the "Deep" frame-averaging patterns (the 3rd/4th patterns,
   4-6 frame coherent combination -- this phase stops at "Normal" depth's
   first two).
-- Every other mode (FT2, FST4/FST4W, Q65), the GUI, rig control, the
+- **Q65-specific**: AP decoding (`ipass>=1`, `q65_ap.f90`, `ft8apset`);
+  full-AP list/"q3" decoding (`q65_ccf_85`, `q65_dec_q3`, `q65_dec1`,
+  `q65_decode_fullaplist`, `q65_set_list`/`q65_set_list2` -- off by
+  default, `ncw=0`, for a normal, non-"again", non-contest decode);
+  the fine idf/idt/ibw re-search fallback (`q65_loops.f90`/`ana64`/
+  `spec64`/`twkfreq`) and the `max_drift=50` widened retry, both tried
+  only after this phase's primary path fails; multi-transmission
+  averaging (`navg`, `q65_clravg`, `iavg=1/2`, `s1a`); NA VHF/WW-Digi/
+  ARRL-Digi contest mode (`ncontest==1`, the `tsil.3q` persistent-caller
+  file, `q65_hist`/`q65_hist2`); the drift search itself (`max_drift`
+  fixed to 0); and the Gaussian fading model (`fadengauss.c` -- every
+  real call site hardcodes `nFadingModel=1`, Lorentzian).
+- Every other mode (FT2, FST4/FST4W), the GUI, rig control, the
   logbook, and everything else in the original ~350k-line codebase.
 
 ## Building
