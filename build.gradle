@@ -1,5 +1,6 @@
 plugins {
     id 'java'
+    id 'application'
 }
 
 group = 'com.wsjtz'
@@ -13,6 +14,11 @@ java {
     toolchain {
         languageVersion = JavaLanguageVersion.of(17)
     }
+}
+
+application {
+    mainClass = 'com.wsjtz.cli.Ft8Decode'
+    applicationName = 'ft8decode'
 }
 
 dependencies {

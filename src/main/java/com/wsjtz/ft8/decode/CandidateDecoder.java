@@ -143,7 +143,14 @@ public final class CandidateDecoder {
             }
         }
         ibest = bestIdx - 4 + ibest;
-        xdt = (ibest - 1) * dt2;
+        // ft8b.f90's own xdt=(ibest-1)*dt2 is relative to the start of the
+        // downsampled buffer, not the 0.5s nominal TX-start convention used
+        // everywhere else (the input dtSeconds, sync8's own candidate DT).
+        // Real callers (ft8_decode.f90's live decode loop, and the simpler
+        // ft8d.f90 standalone driver) both apply a correction immediately
+        // after calling ft8b, before using/displaying this value -- confirmed
+        // directly from source, not something ft8b itself does internally.
+        xdt = (ibest - 1) * dt2 - 0.5;
 
         double[][] s8 = new double[8][NN + 1]; // s8[tone][symbol], 1-indexed symbol
         double[][] csRe = new double[8][NN + 1];
