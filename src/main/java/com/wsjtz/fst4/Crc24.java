@@ -1,12 +1,15 @@
 package com.wsjtz.fst4;
 
 /**
- * 24-bit CRC for FST4's (240,101) code, ported from {@code
- * get_crc24.f90}: a 25-stage LFSR-style polynomial division (generator
- * polynomial 0x100065b), identical in spirit to every prior phase's
- * bit-shift-register CRC.
+ * 24-bit CRC shared by FST4's (240,101) code and FST4W's (240,74) code,
+ * ported from {@code get_crc24.f90}: a 25-stage LFSR-style polynomial
+ * division (generator polynomial 0x100065b), identical in spirit to
+ * every prior phase's bit-shift-register CRC. Public: {@code
+ * com.wsjtz.fst4w} calls this with {@code len=74} directly, the same
+ * subroutine the original calls with {@code len=101} for FST4 and
+ * {@code len=74} for FST4W.
  */
-final class Crc24 {
+public final class Crc24 {
     private Crc24() {}
 
     // polynomial for 24-bit CRC 0x100065b, 25 bits (leading 1 implicit in the LFSR structure)
@@ -16,12 +19,12 @@ final class Crc24 {
 
     /**
      * @param mc {@code len} bits (0/1), 1-indexed semantics preserved
-     *     directly: to compute a fresh CRC over a message, {@code
-     *     mc[77..100]} (the trailing 24 bits) should be zero before the
-     *     call; to verify a received message+CRC, pass it as received --
-     *     the result is 0 iff consistent.
+     *     directly: to compute a fresh CRC over a message, the trailing
+     *     24 bits (positions {@code len-24..len-1}) should be zero
+     *     before the call; to verify a received message+CRC, pass it as
+     *     received -- the result is 0 iff consistent.
      */
-    static int compute(int[] mc, int len) {
+    public static int compute(int[] mc, int len) {
         int[] r = new int[25];
         System.arraycopy(mc, 0, r, 0, 25);
 

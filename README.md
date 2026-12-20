@@ -4,11 +4,11 @@ A from-scratch Java rewrite of `wsjt-z-ai5ii` (a customized WSJT-X/WSJT-Z),
 for portability — no Qt/gfortran/FFTW/Hamlib C++ toolchain to build, just a
 JVM.
 
-**Status: Phases 1-10 complete.** The FT8 mode's LDPC(174,91)
+**Status: Phases 1-11 complete.** The FT8 mode's LDPC(174,91)
 belief-propagation decode core, the standard-message packing layer
 (`packjt77`), the full FT8 sync/demodulation/audio pipeline, FT4 (WSJT-Z's
-faster sibling mode), WSPR, JT65, MSK144, Q65, FT2, and now FST4 have all
-been ported and verified against the real, compiled original. The headline milestone
+faster sibling mode), WSPR, JT65, MSK144, Q65, FT2, FST4, and now FST4W
+have all been ported and verified against the real, compiled original. The headline milestone
 from phase 3 still stands: **a real audio buffer, decoded to readable
 text, entirely in Java** — `Ft8BatchDecoderTest` feeds in a raw sample
 buffer and gets back `"K1ABC W9XYZ EN37"`, matching what WSJT-Z's own real
@@ -41,7 +41,13 @@ decoder), narrowed down via the same "exclude AP/OSD/sibling-mode"
 precedent as every earlier phase to a fourth channel code
 (LDPC(240,101)/CRC-24) and a new 4-tier divide-and-conquer coherent
 bit-metric extraction that escalates all the way to full 8-symbol
-(65536-sequence) coherent correlation.
+(65536-sequence) coherent correlation — and phase 11 repeats it once
+more for FST4W (`Fst4wBatchDecoderTest`), FST4's WSPR-like beacon
+sibling: almost pure reuse of phase 10's entire DSP pipeline (candidate
+search, downsample, sync, bit-metric extraction are all
+mode-independent), with a fifth channel code (LDPC(240,74)) and a
+WSPR-style "CALL GRID dBm" message format that itself reuses phase 2's
+callsign/grid codecs directly.
 
 ## What's ported so far
 
@@ -540,6 +546,60 @@ see "Not yet ported" below.
   `Fst4BatchDecoder` mirroring every prior phase's batch-decoder shape
   (a raw sample buffer in, decoded messages out).
 
+**Phase 11 — FST4W mode (batch decode):**
+
+FST4W is FST4's WSPR-like beacon sibling, reached only through
+`iwspr=1`-gated branches inside the same `fst4_decode.f90` -- excluded
+from phase 10 for exactly that reason. Confirmed directly from source:
+`get_candidates_fst4`, `fst4_downsample`, `sync_fst4`/
+`fst4_sync_search`, and `get_fst4_bitmetrics` are all `iwspr`-independent
+(the branch only changes which LDPC code and message format the decode
+step uses), and at this project's chosen `ndepth=1`, FST4W collapses to
+one decode attempt per coherence tier with no fallback (`do_k50_decode`
+is gated to `ndepth.eq.3` only, turning off both the persistent-
+callsign-hash-table save step and the entire no-CRC `Keff=50` fallback
+-- `Keff=66` alone, fully self-validating via its own 24-bit CRC, is
+this phase's whole scope). This is the first phase to add genuinely new
+coverage to `packjt77`'s Java port rather than only reusing it: `i3=0,
+n3=6` ("WSPR Type 1/2/3", a different, newer bit layout from the legacy
+WSPR C code's `unpack50` already ported in phase 5) was explicitly out
+of scope for phase 2 -- this phase adds its common case, WSPR Type 1
+("CALL GRID dBm"), reusing phase 2's `Pack28.unpack`/`Grid.fromCode`
+directly.
+
+- `com.wsjtz.fst4w.Ldpc240_74Tables`/`Ldpc240_74Decoder` — the (240,74)
+  LDPC code: structurally identical to phase 10's
+  `com.wsjtz.fst4.Ldpc240_101Decoder` (reusing
+  `com.wsjtz.ft8.ldpc.PlaTanh` and, directly, phase 10's own
+  `com.wsjtz.fst4.Crc24.compute` with `len=74`), just `M=166` and max
+  check-node degree 5 (not 6). BP-only, matching this project's
+  documented FT8 `maxosd<0` precedent (the same reason phase 10
+  excluded `osd240_101`, applied identically here to
+  `osd240_74`/`fastosd240_74`), including the same all-zero-codeword
+  guard phase 10 added for the (240,101) decoder.
+- `com.wsjtz.fst4w.Ldpc240_74Encoder` — a systematic generator-matrix
+  encoder (`encode240_74.f90`), not a TX feature here either: regenerates
+  the expected channel tones for the post-decode SNR estimate.
+- `com.wsjtz.fst4w.Fst4wMessage` — the WSPR Type 1 unpack (28-bit
+  callsign + 15-bit grid4 + 5-bit power, reusing
+  `com.wsjtz.ft8.message.Pack28.unpack`/`Grid.fromCode` directly --
+  `Grid.fromCode` was already a verified port of the exact same
+  `to_grid4` subroutine this branch calls) plus tone regeneration
+  (identical Gray-mapping/sync-interleaving to phase 10's
+  `Fst4Message`, just sourced from `Ldpc240_74Encoder`). WSPR Type 2
+  (prefix/suffix) and Type 3 (hashed callsign) are scoped out the same
+  way phase 2 scoped out non-standard message forms. No `rvec`
+  whitening here, unlike FST4 -- confirmed directly from `genfst4.f90`,
+  whose `iwspr=1` branch reads the 50 message bits with no XOR step.
+- `com.wsjtz.fst4w.Fst4wCandidateDecoder`/`Fst4wBatchDecoder` — ties it
+  together, reusing `com.wsjtz.fst4`'s candidate search/downsample/sync
+  entirely unmodified (promoted to `public` for this cross-package
+  reuse, the same promotion pattern phases 7/9 used for
+  `PlaTanh`/`Ldpc128_90Decoder`) and mirroring phase 10's
+  `Fst4CandidateDecoder`/`Fst4BatchDecoder` shape exactly, down to the
+  same SNR-estimate formula (confirmed from source to be
+  `iwspr`-independent too).
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
@@ -817,6 +877,27 @@ of a few non-obvious original-source details before writing any Java
 formula, the all-zero-codeword guard) meant every stage matched without
 a single debugging cycle once code was written.
 
+Phase 11 followed the same approach for FST4W, extending phase 10's
+same throwaway harness with `decode240_74.f90`/`encode240_74.f90`/the
+(240,74) tables (already link-present from phase 10's own dead-code
+resolution). A synthetic WSPR Type 1 signal ("K1ABC EN37 37" -- a plain
+"CALL GRID dBm" message) was generated by compiling and running the
+real `fst4sim`/`genfst4` with the `wspr_hint` argument set. Verified
+bottom-up: `Ldpc240_74Encoder` (reusing phase 10's `Crc24.compute` with
+`len=74`) against a real `encode240_74`/`get_crc24` round trip;
+`Ldpc240_74Decoder` against a real clean/corrected/uncorrectable
+codeword; and `Fst4wMessage` against the real 160-symbol channel-tone
+sequence and the real decoded "K1ABC EN37 37" message, including a
+by-hand cross-check of the itype-selector bits and the power-field
+arithmetic against the actual message bits before writing a line of
+Java. `Fst4wBatchDecoderTest` is the capstone: it recovers "K1ABC EN37
+37" at freq=1500.0 Hz, dt=-0.001, snr=-16, matching the real decoder
+exactly, on the first run -- the heaviest cross-phase reuse yet (every
+DSP stage reused unmodified from phase 10, with no golden-vector
+re-derivation needed for any of it), confirming that scoping FST4 and
+FST4W as sibling configurations of one shared pipeline, rather than two
+independent phases, was the right call.
+
 ## Not yet ported (explicitly out of scope so far)
 
 - **Ordered-statistics decoding (OSD)**, the fallback the real decoder uses
@@ -895,22 +976,27 @@ a single debugging cycle once code was written.
   every other phase; `ft2_gfsk_iwave.f90`/`gfsk_pulse.f90` (confirmed
   dead code: nothing in the real build calls them, which uses
   `ft2_iwave.f90` instead).
-- **FST4-specific**: FST4W (`iwspr=1` throughout `fst4_decode.f90`) --
-  a structurally separate mode: the (240,74) code, the `Keff=50/66`
-  two-stage decode with a no-CRC fallback validated only against a
-  persistent callsign hash table (`fst4w_calls.txt`), `<...>`
-  hash-decoding display; AP decoding (`itry>nblock`,
+- **FST4/FST4W-specific**: AP decoding (`itry>nblock`,
   `naptypes`/`apbits`/`mcq`/`mrrr`/`m73`/`mrr73`) -- already off at this
-  phase's chosen `ndepth=1`; OSD (`osd240_101.f90`) -- BP-only, matching
-  this project's own documented FT8 `maxosd<0` precedent; the
-  noise-blanker NB-percentage search and frame-offset jitter search --
-  both already collapse to a single pass at this phase's chosen
-  `nb=0`/`ndepth=1`; `dopspread` (Doppler-spread estimate) -- gated
-  behind a debug/plotting trigger file, display-only; every T/R period
-  except 15s, and nonzero `emedelay` (EME search) -- this phase's single
-  fixed configuration; `bpdecode240_101.f90`/`bpdecode240_74.f90`/
-  `get_fst4_bitmetrics2.f90` -- confirmed dead code, unreachable from
-  the real decode path.
+  phase's chosen `ndepth=1`; OSD (`osd240_101.f90`/`osd240_74.f90`/
+  `fastosd240_74.f90`) -- BP-only, matching this project's own
+  documented FT8 `maxosd<0` precedent; the noise-blanker NB-percentage
+  search and frame-offset jitter search -- both already collapse to a
+  single pass at this phase's chosen `nb=0`/`ndepth=1`; `dopspread`
+  (Doppler-spread estimate) -- gated behind a debug/plotting trigger
+  file, display-only; every T/R period except 15s, and nonzero
+  `emedelay` (EME search) -- this phase's single fixed configuration;
+  `bpdecode240_101.f90`/`bpdecode240_74.f90`/`get_fst4_bitmetrics2.f90`
+  -- confirmed dead code, unreachable from the real decode path.
+- **FST4W-specific**: the `Keff=50` no-CRC fallback decode and its
+  "validate against a persistent callsign hash table" acceptance
+  criterion (`fst4w_calls.txt`, `<...>` hash-decoding display) --
+  already off at this phase's chosen `ndepth=1` (`do_k50_decode` gated
+  to `ndepth.eq.3` only); WSPR Type 2 (prefix/suffix callsign, no grid)
+  and Type 3 (hashed callsign + 6-character grid) message variants --
+  rarer forms, scoped out the same way phase 2 scoped out non-standard
+  `packjt77` message types, leaving only WSPR Type 1 ("CALL GRID dBm")
+  ported.
 - Every other mode, the GUI, rig control, the logbook, and everything
   else in the original ~350k-line codebase.
 

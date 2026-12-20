@@ -8,9 +8,10 @@ package com.wsjtz.fst4;
  * correlations (1-symbol pairs combine into 2-symbol, those into
  * 4-symbol, those into the full 8-symbol group) with a max-log soft-bit
  * metric extracted at each tier, gated by a second, bit-level
- * sync-quality check.
+ * sync-quality check. Public: {@code iwspr}-independent, reused
+ * unmodified by {@code com.wsjtz.fst4w} (FST4W).
  */
-final class Fst4BitMetrics {
+public final class Fst4BitMetrics {
     private Fst4BitMetrics() {}
 
     private static final int NN = Fst4Params.NN; // 160
@@ -21,11 +22,11 @@ final class Fst4BitMetrics {
     private static final int[] NS2_PATTERN = {1, 1, 1, 0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 0, 0, 1};
     private static final double SCALEFAC = 2.83;
 
-    static final class Result {
-        final boolean badSync;
-        final double[][] bitMetrics; // [320][4], null-ish (zeros) if badSync
-        final double[][] s4; // [4][160]
-        final int nSyncQual;
+    public static final class Result {
+        public final boolean badSync;
+        public final double[][] bitMetrics; // [320][4], null-ish (zeros) if badSync
+        public final double[][] s4; // [4][160]
+        public final int nSyncQual;
 
         private Result(boolean badSync, double[][] bitMetrics, double[][] s4, int nSyncQual) {
             this.badSync = badSync;
@@ -40,7 +41,7 @@ final class Fst4BitMetrics {
     }
 
     /** @param cdRe/cdIm the 160*nss downsampled, frame-aligned complex signal (0-indexed) */
-    static Result compute(double[] cdRe, double[] cdIm, int nss) {
+    public static Result compute(double[] cdRe, double[] cdIm, int nss) {
         double twopi = 2 * Math.PI;
         double dphi = twopi / nss;
         double[][] ciRe = new double[4][nss];

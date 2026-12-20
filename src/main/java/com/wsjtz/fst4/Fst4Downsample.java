@@ -7,8 +7,10 @@ import com.wsjtz.fft.Fft;
  * centered on a candidate frequency, ported from {@code
  * fst4_downsample.f90}: a brick-wall (no window) frequency-domain
  * extraction, then an inverse complex FFT back to the time domain.
+ * Public: {@code iwspr}-independent, reused unmodified by {@code
+ * com.wsjtz.fst4w} (FST4W).
  */
-final class Fst4Downsample {
+public final class Fst4Downsample {
     private Fst4Downsample() {}
 
     /**
@@ -20,7 +22,7 @@ final class Fst4Downsample {
      * @param sigbw signal bandwidth (Hz), used only to size the brick-wall cutoff
      * @return c[0..nfft1/ndown-1], the downconverted/downsampled complex signal
      */
-    static double[][] downsample(
+    public static double[][] downsample(
             double[] bigFftRe, double[] bigFftIm, int nfft1, int ndown, double f0, double sigbw) {
         double df = 12000.0 / nfft1;
         int i0 = (int) Math.round(f0 / df);

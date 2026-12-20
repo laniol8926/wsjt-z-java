@@ -8,18 +8,20 @@ import com.wsjtz.fft.Fft;
  * cross-correlation against it, baseline-normalized ({@link
  * Fst4Baseline}), then the CLEAN-algorithm iterative peak-removal
  * candidate list (up to 200 candidates). {@code hmod} (modulation index)
- * is always 1 in this project's scope.
+ * is always 1 in this project's scope. Public: this search is
+ * {@code iwspr}-independent, so {@code com.wsjtz.fst4w} (FST4W) reuses
+ * it unmodified.
  */
-final class Fst4CandidateSearch {
+public final class Fst4CandidateSearch {
     private Fst4CandidateSearch() {}
 
     private static final double[] XDB = {0.25, 0.50, 0.75, 1.0, 0.75, 0.50, 0.25}; // index -3..3, offset +3
     private static final int HMOD = 1;
 
-    static final class Candidate {
-        final double freqHz;
-        final double snrRough;
-        final double baseline;
+    public static final class Candidate {
+        public final double freqHz;
+        public final double snrRough;
+        public final double baseline;
 
         Candidate(double freqHz, double snrRough, double baseline) {
             this.freqHz = freqHz;
@@ -40,7 +42,7 @@ final class Fst4CandidateSearch {
      * @param nfb high frequency noise-baseline bound (Hz)
      * @param minsync candidate acceptance threshold
      */
-    static java.util.List<Candidate> findCandidates(
+    public static java.util.List<Candidate> findCandidates(
             double[] bigFftRe,
             double[] bigFftIm,
             int nfft1,
@@ -131,7 +133,7 @@ final class Fst4CandidateSearch {
 
     /** Real-to-complex FFT of the raw waveform, with no noise blanking in this phase's scope
      * (matching the original's {@code blanker} degenerating to a plain copy at {@code npct=0}). */
-    static double[][] bigFft(short[] iwave, int nfft1) {
+    public static double[][] bigFft(short[] iwave, int nfft1) {
         double[] x = new double[nfft1];
         for (int i = 0; i < nfft1; i++) {
             x[i] = iwave[i];

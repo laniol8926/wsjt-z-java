@@ -8,18 +8,19 @@ package com.wsjtz.fst4;
  * project's scope) and {@code ncoh=8} (full 8-symbol coherent
  * combination, this project's chosen search depth -- the {@code
  * ncoh<0} non-coherent branch of {@code sync_fst4} is never reached)
- * and {@code emedelay=0} (non-EME).
+ * and {@code emedelay=0} (non-EME). Public: {@code iwspr}-independent,
+ * reused unmodified by {@code com.wsjtz.fst4w} (FST4W).
  */
-final class Fst4Sync {
+public final class Fst4Sync {
     private Fst4Sync() {}
 
     private static final int[] ISYNCWORD1 = {0, 1, 3, 2, 1, 0, 2, 3};
     private static final int[] ISYNCWORD2 = {2, 3, 1, 0, 3, 2, 0, 1};
 
-    static final class Result {
-        final double sync;
-        final double fcBest;
-        final int isBest;
+    public static final class Result {
+        public final double sync;
+        public final double fcBest;
+        public final int isBest;
 
         Result(double sync, double fcBest, int isBest) {
             this.sync = sync;
@@ -34,7 +35,7 @@ final class Fst4Sync {
      * @param fs2 downsampled sample rate (Hz)
      * @param nss samples per symbol at fs2
      */
-    static Result search(double[] c2Re, double[] c2Im, double fs2, int nss) {
+    public static Result search(double[] c2Re, double[] c2Im, double fs2, int nss) {
         int nspsec = (int) fs2;
         double baud = fs2 / nss;
         double fc1 = 0.0;
