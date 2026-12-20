@@ -4,7 +4,7 @@ A from-scratch Java rewrite of `wsjt-z-ai5ii` (a customized WSJT-X/WSJT-Z),
 for portability — no Qt/gfortran/FFTW/Hamlib C++ toolchain to build, just a
 JVM.
 
-**Status: Phases 1-15 complete.** The FT8 mode's LDPC(174,91)
+**Status: Phases 1-16 complete.** The FT8 mode's LDPC(174,91)
 belief-propagation decode core, the standard-message packing layer
 (`packjt77`), the full FT8 sync/demodulation/audio pipeline, FT4 (WSJT-Z's
 faster sibling mode), WSPR, JT65, MSK144, Q65, FT2, FST4, and now FST4W
@@ -69,7 +69,18 @@ time for MSK144/FT2's shared (128,90) code -- but as a deliberate
 exception to this project's usual scoping, since `osd128_90.f90` turns
 out to be unreachable from either mode's real decode path (only a
 standalone BER-simulation tool ever calls it); ported anyway as a pure
-library capability, at the user's explicit choice.
+library capability, at the user's explicit choice. Phase 16 corrects a
+mistake in phases 10/11's own documentation, rather than reversing a
+genuine exclusion the way phases 12-15 did: FST4/FST4W's OSD fallback
+was never actually gated the way FT8/FT4's is -- `fst4_decode.f90` sets
+`maxosd=2` *unconditionally* -- so this phase ports `osd240_101.f90`
+(reusing phase 12's `nord=1`/`npre1`/`npre2` shape directly, just a
+sixth generator matrix) and, for FST4W, **`fastosd240_74.f90`** (the
+decoder's real, live call -- `osd240_74.f90`'s own call is commented
+out at its only call site, genuinely dead code), a structurally novel
+OSD algorithm with no earlier-phase shape to reuse: a two-basis retry,
+a rank-robust row-swapping Gaussian elimination, a partial-syndrome
+prefilter, and a tightening distance-threshold early exit.
 
 ## What's ported so far
 
@@ -546,12 +557,14 @@ see "Not yet ported" below.
   (240,101) LDPC code: the same belief-propagation algorithm as every
   prior phase's LDPC decoder (reusing `com.wsjtz.ft8.ldpc.PlaTanh`
   directly), different dimensions and tables (parsed via a script, like
-  every prior phase's LDPC tables), BP-only -- the original is a hybrid
-  BP+OSD decoder, but BP runs first and returns immediately on a valid
-  CRC-24 codeword, so excluding OSD (`osd240_101.f90`, only reached
-  after 30 failed BP iterations) matches this project's own documented
-  FT8 `maxosd<0` precedent, not a new kind of reduction. One subtlety
-  this port replicates deliberately: the all-zero codeword is always a
+  every prior phase's LDPC tables). BP-only as of this phase (phase 16
+  later added a hybrid bp+OSD overload here -- see below; this phase's
+  own original text claimed the exclusion matched this project's
+  documented FT8 `maxosd<0` precedent, but that was mistaken: FST4's
+  real `maxosd=2` is unconditional, not `ndepth`-gated the way FT8's
+  is, so OSD was never actually excluded by precedent here, just not
+  yet ported). One subtlety this port replicates deliberately: the
+  all-zero codeword is always a
   trivially valid (but never real) decode for any linear code with a
   linear CRC, so it's explicitly rejected, matching the original's own
   `count(cw.eq.1).eq.0` guard.
@@ -603,11 +616,12 @@ directly.
   `com.wsjtz.fst4.Ldpc240_101Decoder` (reusing
   `com.wsjtz.ft8.ldpc.PlaTanh` and, directly, phase 10's own
   `com.wsjtz.fst4.Crc24.compute` with `len=74`), just `M=166` and max
-  check-node degree 5 (not 6). BP-only, matching this project's
-  documented FT8 `maxosd<0` precedent (the same reason phase 10
-  excluded `osd240_101`, applied identically here to
-  `osd240_74`/`fastosd240_74`), including the same all-zero-codeword
-  guard phase 10 added for the (240,101) decoder.
+  check-node degree 5 (not 6). BP-only as of this phase (phase 16 later
+  added a hybrid bp+OSD overload here too, falling back to
+  `fastosd240_74` -- see below; this phase's own original text claimed
+  the same mistaken FT8 `maxosd<0` precedent phase 10's text did, for
+  the same reason), including the same all-zero-codeword guard phase 10
+  added for the (240,101) decoder.
 - `com.wsjtz.fst4w.Ldpc240_74Encoder` — a systematic generator-matrix
   encoder (`encode240_74.f90`), not a TX feature here either: regenerates
   the expected channel tones for the post-decode SNR estimate.
@@ -798,6 +812,79 @@ the real app exposes; chose the latter.
   .Ft2CandidateDecoder` — both real call sites of the shared decoder
   switched to `decodeWithOsd`, so the capability is actually exercised
   by both modes, not left unreachable in the Java port either.
+
+**Phase 16 — OSD support for FST4/FST4W:**
+
+Unlike phases 12-15, this one corrects a documentation mistake rather
+than reversing a genuine exclusion. Phases 10/11 claimed FST4/FST4W's
+OSD fallback was excluded matching FT8's `ndepth`-gated `maxosd<0`
+precedent; re-reading `fst4_decode.f90` directly for this phase found
+that was wrong -- the real decoder sets `maxosd=2` *unconditionally*,
+at every `itry`, regardless of `ndepth` (`ndepth` only gates
+`nblock`/`jittermax`/the `Keff=50` no-CRC fallback). So at this
+project's own chosen `ndepth=1` scope, the real decoder always
+attempts OSD; this phase ports it rather than reversing anything.
+
+- `com.wsjtz.fst4.Osd240_101` — the OSD decoder (`osd240_101.f90`,
+  `N=240`), restricted to `norder=3` (`nord=1, npre1=1, npre2=1, nt=40,
+  ntheta=12, ntau=14`) -- the exact same shape already built twice
+  (`OsdWspr`/`Osd128_90`), reusing `Osd174_91`'s weight-escalation loop
+  and `OsdWspr`'s `Map`-based `boxit`/`fetchit` replacement directly.
+  One real subtlety, caught by comparing golden-vector debug output
+  rather than by any compile error: `K=91` here, *not* the full
+  message-plus-CRC length 101 -- `Keff=91` is the real value
+  `fst4_decode.f90` passes, a partial-CRC cascade (the same `p1`/`p2`
+  split `osd174_91.f90` uses: of the 24 CRC bits, the first `p1=14` are
+  detection-only and zeroed out of the generator/search entirely, the
+  last `p2=10` are cascaded into the search like any other bit) --
+  an early verification pass using the full `K=101` reproduced the
+  standalone OSD call correctly but was quietly wrong about what the
+  real decoder actually searches over; re-verified end to end once
+  `Keff=91` was used throughout, including in the golden-vector capture
+  itself.
+- `com.wsjtz.fst4.Ldpc240_101Decoder` — gained a 4-argument
+  `decode(llr, apmask, maxOsd, norder)` hybrid overload, structurally
+  identical to `Ldpc174_91Decoder`'s phase-12 addition (`zsave`
+  snapshotting at bp iterations 1-2, early-stop `break`s instead of
+  returning so OSD still gets a chance, OSD tried on each snapshot in
+  turn) -- with one real difference, confirmed by comparing an
+  instrumented golden-vector run's own "osd attempt" debug line against
+  its "FINAL" line and seeing they didn't match: unlike
+  `decode174_91.f90` (FT8) and `ldpcsim128_90.f90` (MSK144/FT2), which
+  both pass OSD's own `nharderror` straight through, `decode240_101.f90`
+  *recomputes* `nHardError` from the original channel `llr` and OSD's
+  returned codeword after a successful attempt. Ported faithfully
+  rather than reusing phase 12/15's pass-through behavior.
+- `com.wsjtz.fst4.Fst4CandidateDecoder` — its decode call switched to
+  the hybrid overload, `maxOsd=2, norder=3` (the real, unconditional
+  values).
+- `com.wsjtz.fst4w.FastOsd240_74` — FST4W's real OSD decoder. Confirmed
+  from source that `decode240_74.f90`'s call to `osd240_74.f90` is
+  commented out; the live call is **`fastosd240_74.f90`**, a
+  structurally different algorithm with no `nord=1`/`npre1`/`npre2`
+  box-fetch shape to reuse from any earlier phase: a **two-basis
+  retry** (a second attempt swaps the 20 least-reliable of the top-`k`
+  columns with the 20 best of the rest before Gaussian elimination,
+  tried only if the first basis's codeword fails its CRC); a
+  **rank-robust Gaussian elimination** that walks columns in their
+  already-sorted order, swaps *rows* (not columns) to find a pivot, and
+  *skips* (rather than fails on) a column with no available pivot row,
+  tracking skips via a second permutation composed with the reliability
+  ordering afterward; a **32-bit partial-syndrome prefilter** instead of
+  an indexed pair search; and a **tightening distance-threshold early
+  exit** that cuts off a weight-`iorder` search once the message-bit-only
+  distance already exceeds a scaled current-best bound, retightening as
+  better codewords are found. Restricted to `norder=3` (`nord=3,
+  xlambda=4.0, nsyndmax=11`). Its generator matrix is built the same
+  partial-CRC-cascade way as `Osd240_101`'s (`K=66`, `p1=16`, `p2=8`),
+  reusing `Ldpc240_74Encoder.encode` and `com.wsjtz.fst4.Crc24.compute`
+  directly.
+- `com.wsjtz.fst4w.Ldpc240_74Decoder` — gained the same kind of
+  4-argument hybrid overload, falling back to `FastOsd240_74` and also
+  recomputing `nHardError` post-OSD (`decode240_74.f90` has the same
+  recompute `decode240_101.f90` does).
+- `com.wsjtz.fst4w.Fst4wCandidateDecoder` — its decode call switched to
+  the hybrid overload, `maxOsd=2, norder=3`.
 
 ## Verification methodology
 
@@ -1201,16 +1288,50 @@ existing MSK144/FT2 batch-decoder tests needed no changes and still
 pass, confirming this additive, library-only capability doesn't disturb
 either mode's real (BP-only, in the live app) decode behavior.
 
+Phase 16 extended phase 10/11's own `fst4-golden` scratchpad harness
+(already had `encode240_101`/`encode240_74`/`get_crc24`/`platanh`/
+`indexx` compiled), adding `osd240_101.f90`/`fastosd240_74.f90` plus
+instrumented copies of `decode240_101.f90`/`decode240_74.f90` themselves
+(extra `write` statements printing each OSD attempt's `nharderror`/
+`dmin` and the final, post-recompute values, which is how the
+`nHardError`-recompute subtlety above was caught). Both (240,*) codes
+proved far more BP-robust than any code ported before -- confident
+bit-flip injection, the recipe that worked immediately in phases 12-15,
+repeatedly failed to even make BP fail for the (240,101) code, and
+pushing the injected magnitude/count higher to compensate triggered a
+genuine performance pathology in the real `osd240_101`'s own `npre2`
+box/fetch stage (one call took over 30 seconds against a 6-error,
+magnitude-6 input -- a real worst case in the original algorithm, not a
+bug in the port). What worked instead, for FST4 (101-code): a global
+weak-signal gain sweep (reducing overall signal amplitude, no isolated
+injected errors at all), which found a BP-fails/OSD-succeeds case on
+the first trial. For FST4W (74-code), confident-bit injection did work
+once tuned to 4 errors at magnitude 5.0 (trial 306). Both codes'
+captured LLR/`zsave` snapshots were cross-verified three ways: the
+`Osd240_101`/`FastOsd240_74` golden vectors (`Osd240_101Test`/
+`FastOsd240_74Test`) use a standalone call on the extracted `zsave`
+snapshot that succeeded; the hybrid-decoder golden vectors
+(`Ldpc240_101HybridDecodeTest`/`Ldpc240_74HybridDecodeTest`) use the
+raw channel `llr`, confirming plain BP fails first (matching the real
+bp-only path) and the hybrid call recovers the exact message with the
+real decoder's recomputed `nHardError`. The existing
+`Fst4BatchDecoderTest`/`Fst4wBatchDecoderTest` needed no changes and
+still pass, confirming the added OSD fallback doesn't disturb either
+mode's existing (BP-succeeds) decode behavior.
+
 ## Not yet ported (explicitly out of scope so far)
 
 - **Ordered-statistics decoding (OSD) for modes other than FT8/FT4/
-  WSPR/MSK144/FT2** — phases 12-15 ported `osd174_91.f90`'s use in
-  `ft8b.f90`/`ft4_decode.f90`, `osdwspr.f90`'s use in `wsprd.c`, and
+  WSPR/MSK144/FT2/FST4/FST4W** — phases 12-16 ported `osd174_91.f90`'s
+  use in `ft8b.f90`/`ft4_decode.f90`, `osdwspr.f90`'s use in `wsprd.c`,
   `osd128_90.f90` as a library-only capability for MSK144/FT2's shared
   (128,90) code (see above, including the note that `osd128_90` is
-  itself unreachable from either mode's real decode path); FST4/FST4W's
-  own OSD (`osd240_101.f90`/`osd240_74.f90`) remains unported, still
-  bp-only as noted below.
+  itself unreachable from either mode's real decode path), and
+  `osd240_101.f90`/`fastosd240_74.f90` for FST4/FST4W. `osd240_74.f90`
+  itself -- as opposed to `fastosd240_74.f90`, which phase 16 did port
+  -- remains unported: its only real call site has it commented out in
+  favor of `fastosd240_74`, genuinely dead code like `ft2_gfsk_iwave.f90`
+  in phase 9.
 - **The rest of `packjt77`**: DXpedition mode, ARRL Field Day, RTTY contest,
   EU VHF contest, telemetry, and the "nonstandard call + one hashed call"
   message types (`pack77_01`/`03`/`06`/`3`/`4`/`5`). A message that would
@@ -1290,9 +1411,9 @@ either mode's real (BP-only, in the live app) decode behavior.
   `ft2_iwave.f90` instead).
 - **FST4/FST4W-specific**: AP decoding (`itry>nblock`,
   `naptypes`/`apbits`/`mcq`/`mrrr`/`m73`/`mrr73`) -- already off at this
-  phase's chosen `ndepth=1`; OSD (`osd240_101.f90`/`osd240_74.f90`/
-  `fastosd240_74.f90`) -- BP-only, matching this project's own
-  documented FT8 `maxosd<0` precedent; the noise-blanker NB-percentage
+  phase's chosen `ndepth=1`; `osd240_74.f90` itself (its only real call
+  site has it commented out in favor of `fastosd240_74.f90`, which
+  phase 16 did port -- see above); the noise-blanker NB-percentage
   search and frame-offset jitter search -- both already collapse to a
   single pass at this phase's chosen `nb=0`/`ndepth=1`; `dopspread`
   (Doppler-spread estimate) -- gated behind a debug/plotting trigger

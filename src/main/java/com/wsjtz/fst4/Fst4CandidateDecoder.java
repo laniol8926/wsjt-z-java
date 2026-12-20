@@ -65,7 +65,7 @@ final class Fst4CandidateDecoder {
 
         for (int itry = 0; itry < 4; itry++) {
             double[] llr = llrs[itry];
-            Ldpc240_101Decoder.Result decoded = Ldpc240_101Decoder.decode(llr, apmask);
+            Ldpc240_101Decoder.Result decoded = Ldpc240_101Decoder.decode(llr, apmask, 2, 3);
             if (!decoded.success) {
                 continue;
             }
