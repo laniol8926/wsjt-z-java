@@ -201,7 +201,7 @@ final class Ft2CandidateDecoder {
             }
             int[] apmask = new int[128];
 
-            Ldpc128_90Decoder.Result result = Ldpc128_90Decoder.decode(llr, apmask, MAX_ITERATIONS);
+            Ldpc128_90Decoder.Result result = Ldpc128_90Decoder.decodeWithOsd(llr, apmask, MAX_ITERATIONS);
             if (result.success) {
                 decoded = result;
                 break;

@@ -12,6 +12,16 @@ import com.wsjtz.ft8.ldpc.PlaTanh;
  * rather than a private constant) so {@code com.wsjtz.ft2} can reuse it
  * directly with its own iteration count, the same promotion phase 7 did
  * for {@link PlaTanh}.
+ *
+ * <p>Phase 15 added {@link #decodeWithOsd}: unlike FT8/FT4/WSPR, no real
+ * application wrapper combines this decoder with {@link Osd128_90} (the
+ * real {@code msk144decodeframe.f90}/{@code ft2_decode.f90} call only
+ * this BP decoder, never {@code osd128_90.f90}) -- the one real sequence
+ * that does exist, {@code lib/ldpcsim128_90.f90}'s own {@code bpdecode128_90}
+ * -then-{@code osd128_90} fallback (a standalone BER-simulation tool, not
+ * the live decoder), is what {@link #decodeWithOsd} follows, ported as a
+ * deliberate exception to this project's usual "only port what the real
+ * app can reach" scoping, at the user's explicit request.
  */
 public final class Ldpc128_90Decoder {
     private static final int N = Ldpc128_90Tables.N; // 128
@@ -157,6 +167,23 @@ public final class Ldpc128_90Decoder {
             }
         }
 
+        return Result.failure();
+    }
+
+    /** Runs {@link #decode} first, falling back to {@link Osd128_90} (at
+     * {@code ndeep=4}) on the <em>same</em> {@code llr} if BP fails --
+     * mirroring {@code ldpcsim128_90.f90}'s own {@code bpdecode128_90}-
+     * then-{@code osd128_90} sequence, the only real precedent for this
+     * combination (see the class doc comment). */
+    public static Result decodeWithOsd(double[] llr, int[] apmask, int maxIterations) {
+        Result bp = decode(llr, apmask, maxIterations);
+        if (bp.success) {
+            return bp;
+        }
+        Osd128_90.Result osd = Osd128_90.decode(llr, apmask, 4);
+        if (osd.nHardError > 0) {
+            return new Result(true, osd.message77, osd.codeword, osd.nHardError);
+        }
         return Result.failure();
     }
 

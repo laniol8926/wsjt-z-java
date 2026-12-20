@@ -6,8 +6,10 @@ import com.wsjtz.ft8.message.Packjt77;
 /**
  * Port of {@code lib/msk144decodeframe.f90}: carrier-phase estimation
  * from the two sync words, matched-filter soft-bit demodulation,
- * sync-word hard-error gating, LDPC(128,90) decode, and {@code
- * unpack77} -- reusing phase 2's {@link Packjt77} directly. The
+ * sync-word hard-error gating, LDPC(128,90) decode (phase 15 added an
+ * OSD fallback here via {@link Ldpc128_90Decoder#decodeWithOsd} -- see
+ * its class doc comment), and {@code unpack77} -- reusing phase 2's
+ * {@link Packjt77} directly. The
  * message-type reject filter the original applies before calling
  * {@code unpack77} (rejecting DXpedition/contest/RTTY/telemetry i3/n3
  * combinations) is not replicated separately: {@code Packjt77.unpack}
@@ -136,7 +138,7 @@ final class Msk144DecodeFrame {
         }
 
         int[] apmask = new int[128];
-        Ldpc128_90Decoder.Result decoded = Ldpc128_90Decoder.decode(llr, apmask, 10);
+        Ldpc128_90Decoder.Result decoded = Ldpc128_90Decoder.decodeWithOsd(llr, apmask, 10);
         if (!decoded.success || decoded.nHardError < 0 || decoded.nHardError >= 18) {
             double[] softbitsOut = new double[144];
             System.arraycopy(softbits, 1, softbitsOut, 0, 144);

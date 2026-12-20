@@ -4,7 +4,7 @@ A from-scratch Java rewrite of `wsjt-z-ai5ii` (a customized WSJT-X/WSJT-Z),
 for portability — no Qt/gfortran/FFTW/Hamlib C++ toolchain to build, just a
 JVM.
 
-**Status: Phases 1-14 complete.** The FT8 mode's LDPC(174,91)
+**Status: Phases 1-15 complete.** The FT8 mode's LDPC(174,91)
 belief-propagation decode core, the standard-message packing layer
 (`packjt77`), the full FT8 sync/demodulation/audio pipeline, FT4 (WSJT-Z's
 faster sibling mode), WSPR, JT65, MSK144, Q65, FT2, FST4, and now FST4W
@@ -64,7 +64,12 @@ OSD capability addition once more for WSPR -- a genuinely different
 channel code (a K=32 convolutional code, not LDPC) and OSD depth
 (`ndeep=4`, the real GUI's own default, needing a preprocessing stage
 FT8/FT4's OSD never exercised), so none of phases 12/13's OSD code is
-reusable, only the overall search shape.
+reusable, only the overall search shape. Phase 15 repeats it a third
+time for MSK144/FT2's shared (128,90) code -- but as a deliberate
+exception to this project's usual scoping, since `osd128_90.f90` turns
+out to be unreachable from either mode's real decode path (only a
+standalone BER-simulation tool ever calls it); ported anyway as a pure
+library capability, at the user's explicit choice.
 
 ## What's ported so far
 
@@ -304,8 +309,10 @@ JT65 needed) and its channel code is the same log-domain belief-
 propagation family as phase 1, just a different (128,90) LDPC code and
 a new 13-bit CRC. Scoped to the short-ping decoder (the primary path for
 real meteor pings) plus a "Normal"-depth frame-averaging fallback, no
-adaptive equalization/training, no shorthand/SWL messages, no OSD -- see
-"Not yet ported" below.
+adaptive equalization/training, no shorthand/SWL messages -- see "Not
+yet ported" below. Decoding was BP-only through phase 14; phase 15 added
+an OSD fallback as a deliberate exception to this project's usual
+scoping (see below).
 
 - `com.wsjtz.msk144.Msk144Params` — constants, the 8-bit sync word, and
   its half-sine-pulse-shaped waveform.
@@ -328,7 +335,7 @@ adaptive equalization/training, no shorthand/SWL messages, no OSD -- see
   `Ldpc174_91Decoder` (reusing `com.wsjtz.ft8.ldpc.PlaTanh` directly,
   now made `public` for cross-package reuse), different dimensions and
   tables (parsed via a script from the Fortran source, like phase 1's
-  tables).
+  tables). Phase 15 later added an OSD fallback here (see below).
 - `com.wsjtz.msk144.Msk144FreqSearch`/`Msk144Sync` — the frame-averaging
   sync fallback: frequency-domain correlation search against the
   sync-word waveform (`msk144_freq_search.f90`/`tweak1.f90`/
@@ -447,7 +454,8 @@ subroutine phase 7 already ported as `Ldpc128_90Decoder` (CRC-13
 included) -- the only difference being FT2's `max_iterations=40` versus
 MSK144's `10`, so this phase promoted that decoder to `public` with
 `maxIterations` as a parameter rather than a private constant, the same
-promotion phase 7 did for `PlaTanh`. `packjt77` is reused unmodified too.
+promotion phase 7 did for `PlaTanh` (phase 15 later added an OSD
+fallback to this same shared decoder -- see below). `packjt77` is reused unmodified too.
 What's new is the demodulation technique itself: rather than per-symbol
 FFT tone detection or GF(64) fast-fading intrinsics, FT2 correlates the
 downconverted signal directly against ideal CPFSK reference phase
@@ -750,6 +758,46 @@ simpler but less representative depth.
   through `FanoDecoder` (which then trivially succeeds) -- matching
   `wsprd.c`'s own wiring exactly, including reusing `FanoDecoder`/
   `WsprMessage` completely unmodified.
+
+**Phase 15 — OSD support for MSK144/FT2's shared (128,90) code:**
+
+Unlike FT8/FT4/WSPR, this one is a **deliberate exception** to this
+project's usual scoping rule. Surveying `osd128_90.f90` found it's
+never called from either real decode path that shares this LDPC code
+(`msk144decodeframe.f90`/`ft2_decode.f90` call only `bpdecode128_90`,
+BP-only, with no OSD parameter or fallback of any kind) -- its only
+real caller anywhere in the codebase is `ldpcsim128_90.f90`, a
+standalone BER-curve research/simulation tool, not the live decoder.
+Asked whether to skip it (moving to a mode where OSD is actually
+reachable) or port it anyway as a pure library capability beyond what
+the real app exposes; chose the latter.
+
+- `com.wsjtz.msk144.Ldpc128_90Tables` — gained the generator hex table
+  (`GENERATOR_HEX`, 38 rows, script-parsed from
+  `ldpc_128_90_generator.f90` the same transcription-avoidance way as
+  every prior LDPC table) alongside the existing parity tables.
+- `com.wsjtz.msk144.Osd128_90` — the OSD decoder (`N=128, K=90`),
+  restricted to `ndeep=4` (there's no real default to prefer among
+  values here either -- even the one real caller takes `ndeep` as a
+  free CLI argument -- and `ndeep=4`/`5` cost the same to support here,
+  unlike WSPR's `ndeep=4`, since `nord=1` for both; only `ntau` differs,
+  so `4` was picked as the unremarkable one of the two). Its generator
+  matrix is the simplest of the three OSD ports so far: filled directly
+  as a systematic `[I | P]` matrix (identity trivially, `P` straight
+  from the hex table) -- no unit-vector encoding (FT8/FT4) or `cshift`-
+  built convolutional structure (WSPR) needed. `nord=1` matches `Osd174_91`'s
+  weight-escalation shape exactly; `npre2=1` reuses `OsdWspr`'s
+  `Map`-based `boxit`/`fetchit` replacement at this code's own
+  dimensions.
+- `com.wsjtz.msk144.Ldpc128_90Decoder` — gained `decodeWithOsd`, which
+  runs the existing BP decode first and falls back to `Osd128_90` on
+  the *same* channel `llr` (no BP-state snapshotting needed, unlike
+  FT8/FT4's `zsave`) -- mirroring `ldpcsim128_90.f90`'s own real
+  sequence, the only real precedent for this combination.
+- `com.wsjtz.msk144.Msk144DecodeFrame` and `com.wsjtz.ft2
+  .Ft2CandidateDecoder` — both real call sites of the shared decoder
+  switched to `decodeWithOsd`, so the capability is actually exercised
+  by both modes, not left unreachable in the Java port either.
 
 ## Verification methodology
 
@@ -1135,13 +1183,34 @@ exercising the full fallback wiring `WsprCandidateDecoder` now uses
 changes and still passes, confirming OSD is purely an additive fallback
 for signals Fano already handles.
 
+Phase 15 reused the already-built `ft2-golden` scratchpad harness
+directly (it already had `encode_128_90.o`/`bpdecode128_90.o`/
+`chkcrc13a.o`/`indexx.o`/`platanh.o` compiled, plus `ldpc_128_90
+_generator.f90` already present, from phase 9's own work), compiling
+only the new `osd128_90.f90` there. The confident-bit-injection recipe
+established in phases 12-13 found a real BP-fails/OSD-succeeds case (2
+confident errors at positions 27/120 of a real `encode_128_90`
+codeword) on the very first trial this time -- no amplitude/SNR sweep
+needed, unlike FT4/WSPR. `Osd128_90` matched the real compiled
+`osd128_90` output exactly on the first attempt, including the
+`npre2=1` box/fetch stage reused from `OsdWspr`.
+`Ldpc128_90HybridDecodeTest` confirms the same real signal through the
+full `decodeWithOsd` wiring: plain BP fails exactly as the real
+`bpdecode128_90` does, and the hybrid call recovers the message. The
+existing MSK144/FT2 batch-decoder tests needed no changes and still
+pass, confirming this additive, library-only capability doesn't disturb
+either mode's real (BP-only, in the live app) decode behavior.
+
 ## Not yet ported (explicitly out of scope so far)
 
-- **Ordered-statistics decoding (OSD) for modes other than FT8/FT4/WSPR**
-  — phases 12-14 ported `osd174_91.f90`'s use in `ft8b.f90`/
-  `ft4_decode.f90` and `osdwspr.f90`'s use in `wsprd.c` (see above);
-  every other mode's own OSD (`osd240_101.f90`/`osd240_74.f90`/
-  `osd128_90.f90`) remains unported, each still bp-only as noted below.
+- **Ordered-statistics decoding (OSD) for modes other than FT8/FT4/
+  WSPR/MSK144/FT2** — phases 12-15 ported `osd174_91.f90`'s use in
+  `ft8b.f90`/`ft4_decode.f90`, `osdwspr.f90`'s use in `wsprd.c`, and
+  `osd128_90.f90` as a library-only capability for MSK144/FT2's shared
+  (128,90) code (see above, including the note that `osd128_90` is
+  itself unreachable from either mode's real decode path); FST4/FST4W's
+  own OSD (`osd240_101.f90`/`osd240_74.f90`) remains unported, still
+  bp-only as noted below.
 - **The rest of `packjt77`**: DXpedition mode, ARRL Field Day, RTTY contest,
   EU VHF contest, telemetry, and the "nonstandard call + one hashed call"
   message types (`pack77_01`/`03`/`06`/`3`/`4`/`5`). A message that would
@@ -1192,11 +1261,12 @@ for signals Fano already handles.
   (`msk144signalquality.f90`, `btrain`, `pcoeffs` updates -- `Analytic`
   always runs with no equalization, the fixed bandpass filter only);
   shorthand/SWL message decoding (`msk40spd.f90`/`genmsk40.f90`, gated
-  by `bshmsg`/`bswl`, off by default); OSD fallback (`osd128_90.f90`,
-  no equivalent reachable without the deep-decode paths this phase
-  excludes); the "Deep" frame-averaging patterns (the 3rd/4th patterns,
-  4-6 frame coherent combination -- this phase stops at "Normal" depth's
-  first two).
+  by `bshmsg`/`bswl`, off by default); the "Deep" frame-averaging
+  patterns (the 3rd/4th patterns, 4-6 frame coherent combination -- this
+  phase stops at "Normal" depth's first two). (`osd128_90.f90` is now
+  supported as a library-only capability -- phase 15, above -- but
+  remains unreachable from MSK144's/FT2's own real decode path, which
+  never calls it either.)
 - **Q65-specific**: AP decoding (`ipass>=1`, `q65_ap.f90`, `ft8apset`);
   full-AP list/"q3" decoding (`q65_ccf_85`, `q65_dec_q3`, `q65_dec1`,
   `q65_decode_fullaplist`, `q65_set_list`/`q65_set_list2` -- off by
