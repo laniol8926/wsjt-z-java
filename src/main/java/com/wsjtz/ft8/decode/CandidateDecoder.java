@@ -12,11 +12,14 @@ import com.wsjtz.ft8.message.Packjt77;
  * multi-symbol soft-bit metric extraction, normalization to LLRs, and LDPC
  * decode + message unpacking -- restricted to its non-AP, no-subtraction
  * passes (the original's {@code ipass} 1-5: nsym=1, nsym=2, nsym=3,
- * bit-by-bit normalized, best-of-1-3), always decoding BP-only (matching
- * the original's {@code ndepth=1} configuration, which is exactly phase 1's
- * {@link Ldpc174_91Decoder}). AP decoding (the original's {@code ipass > 5}
- * block) and signal subtraction between passes are out of scope -- not
- * reachable with no AP and no subtraction.
+ * bit-by-bit normalized, best-of-1-3). Each pass's decode runs {@link
+ * Ldpc174_91Decoder}'s hybrid bp+OSD call ({@code maxosd=2, norder=2} --
+ * the real decoder's unconditional default whenever {@code ndepth != 1}),
+ * matching {@code ft8b.f90}'s own call exactly (phase 1 was restricted to
+ * the bp-only {@code ndepth=1} path; OSD was added in a later phase). AP
+ * decoding (the original's {@code ipass > 5} block) and signal subtraction
+ * between passes are out of scope -- not reachable with no AP and no
+ * subtraction.
  */
 public final class CandidateDecoder {
     private static final int NSPS = 1920;
@@ -277,7 +280,7 @@ public final class CandidateDecoder {
         for (double[] llrFull : llrPasses) {
             double[] llr = java.util.Arrays.copyOfRange(llrFull, 1, 175); // drop the unused index-0 slot
 
-            Ldpc174_91Decoder.Result decoded = Ldpc174_91Decoder.decode(llr, apmask);
+            Ldpc174_91Decoder.Result decoded = Ldpc174_91Decoder.decode(llr, apmask, 2, 2);
             if (decoded.nHardError < 0 || decoded.nHardError > 36) {
                 continue;
             }

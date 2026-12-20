@@ -4,7 +4,7 @@ A from-scratch Java rewrite of `wsjt-z-ai5ii` (a customized WSJT-X/WSJT-Z),
 for portability — no Qt/gfortran/FFTW/Hamlib C++ toolchain to build, just a
 JVM.
 
-**Status: Phases 1-11 complete.** The FT8 mode's LDPC(174,91)
+**Status: Phases 1-12 complete.** The FT8 mode's LDPC(174,91)
 belief-propagation decode core, the standard-message packing layer
 (`packjt77`), the full FT8 sync/demodulation/audio pipeline, FT4 (WSJT-Z's
 faster sibling mode), WSPR, JT65, MSK144, Q65, FT2, FST4, and now FST4W
@@ -47,7 +47,12 @@ sibling: almost pure reuse of phase 10's entire DSP pipeline (candidate
 search, downsample, sync, bit-metric extraction are all
 mode-independent), with a fifth channel code (LDPC(240,74)) and a
 WSPR-style "CALL GRID dBm" message format that itself reuses phase 2's
-callsign/grid codecs directly.
+callsign/grid codecs directly. Phase 12 is a capability addition rather
+than a new mode: FT8's own exclusion of ordered-statistics decoding
+(OSD) — the fallback every later phase's own OSD exclusion has cited as
+its template — is reversed, porting `osd174_91.f90` and wiring it into
+`Ldpc174_91Decoder`'s hybrid bp+OSD call exactly as `ft8b.f90` makes it
+whenever `ndepth != 1`.
 
 ## What's ported so far
 
@@ -62,8 +67,9 @@ callsign/grid codecs directly.
   77-bit message, producing a full 174-bit codeword
   (`lib/ft8/encode174_91.f90`).
 - `com.wsjtz.ft8.ldpc.Ldpc174_91Decoder` — the belief-propagation decoder
-  (`lib/ft8/decode174_91.f90`, bp-only path; the ordered-statistics decode
-  fallback for very weak signals is not yet ported — see below).
+  (`lib/ft8/decode174_91.f90`). Phase 1 ported only its bp-only path; phase
+  12 added the hybrid bp+OSD overload and the `com.wsjtz.ft8.ldpc.Osd174_91`
+  ordered-statistics decoder it falls back to (see below).
 - `com.wsjtz.ft8.ldpc.PlaTanh` — the piecewise-linear `-atanh` approximation
   used in the decoder's message passing (`lib/platanh.f90`).
 
@@ -118,7 +124,8 @@ callsign/grid codecs directly.
   to LLRs, and LDPC decode + message unpacking — reusing phase 1's
   `Ldpc174_91Decoder`/`Ldpc174_91Encoder` and phase 2's `Packjt77` directly
   rather than re-deriving that logic. Restricted to the original's
-  non-AP, no-subtraction passes and always BP-only decoding (see below).
+  non-AP, no-subtraction passes. Decoding was BP-only through phase 11;
+  phase 12 added the hybrid bp+OSD fallback (see below).
 - `com.wsjtz.ft8.decode.Ft8BatchDecoder` — ties it together: a signal
   buffer in, decoded messages out, mirroring the shape of WSJT-Z's own
   simple test driver (`ft8d.f90`), not the real application's much larger
@@ -600,6 +607,48 @@ directly.
   same SNR-estimate formula (confirmed from source to be
   `iwspr`-independent too).
 
+**Phase 12 — OSD support for FT8:**
+
+Every earlier phase chose `ndepth=1` as its scope, which for every
+LDPC-based mode disables ordered-statistics decoding (OSD) — belief
+propagation (BP) is always tried first, and OSD is only a fallback for
+codewords BP can't converge on. FT8's own exclusion of OSD has been the
+template every later phase's own OSD exclusion cites. This phase reverses
+that one exclusion for FT8, adding the capability rather than a new mode.
+
+- `com.wsjtz.ft8.ldpc.Ldpc174_91Encoder` — gained a public `encodeNoCrc`
+  method (`lib/ft8/encode174_91_nocrc.f90`), reusing the existing
+  generator table: needed both for OSD's generator-matrix construction and
+  its own per-trial re-encode step.
+- `com.wsjtz.ft8.ldpc.Osd174_91` — the ordered-statistics decoder
+  (`lib/ft8/osd174_91.f90`), restricted to `norder=2` (`ndeep=2`:
+  `nord=1, npre1=1, npre2=0, nt=40, ntheta=10`) — the only value
+  `ft8b.f90` ever actually passes, not a scope reduction. At `npre2=0`,
+  the original's secondary `boxit91`/`fetchit91` hash-table preprocessing
+  (only reached for `ndeep>=3`) is dead code for this value and isn't
+  ported. With `nord=1, npre1=1`, the search explores every error pattern
+  of weight 1 or 2 on the 91 most-reliable bits (by `|llr|` magnitude,
+  reordered the same way `indexx` does — using a stable Java sort instead
+  of the original's quicksort, the same tie-handling substitute phase 1's
+  `SyncCandidateSearch.sortIndices` already established), screened by a
+  cheap incremental XOR weight test over only the first `nt=40` of the 83
+  parity positions before the full Euclidean-distance re-encode.
+- `com.wsjtz.ft8.ldpc.Ldpc174_91Decoder` — gained a 4-argument
+  `decode(llr, apmask, maxOsd, norder)` overload matching
+  `decode174_91.f90`'s hybrid bp+OSD wrapper exactly: BP runs first,
+  returning immediately on a valid-CRC codeword; its early-stopping
+  criterion now breaks out of the BP loop instead of returning failure
+  (matching the original's `exit`, since OSD is still attempted
+  afterward); BP's partially-converged soft bits are snapshotted at
+  iterations 1 and 2 (`zsave` in the original) and tried through
+  `Osd174_91` in turn on failure. The existing 2-argument
+  `decode(llr, apmask)` now delegates to this overload with `maxOsd=-1`
+  (unchanged bp-only behavior, preserving every existing caller/test).
+- `com.wsjtz.ft8.decode.CandidateDecoder` — its decode call now passes
+  `maxOsd=2, norder=2`, matching `ft8b.f90`'s real unconditional default
+  whenever `ndepth != 1` (this project's FT4/FST4/FST4W/etc. decoders are
+  untouched — this change is FT8-specific).
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
@@ -898,12 +947,44 @@ re-derivation needed for any of it), confirming that scoping FST4 and
 FST4W as sibling configurations of one shared pipeline, rather than two
 independent phases, was the right call.
 
+Phase 12 extended phase 1's throwaway harness with `osd174_91.f90`,
+`encode174_91_nocrc.f90`, and `indexx.f90` compiled from real source.
+Finding a usable golden vector took real tuning, not just a single
+compile-and-run: an all-random-noise search over thousands of trials
+never produced a case where BP failed *and* OSD succeeded (either both
+succeeded at moderate noise, or both failed once noise was strong enough
+to push BP into failure), so the harness instead injects a handful of
+confidently-wrong bits (large-magnitude LLR, wrong sign) against a
+high-SNR background -- deterministic once a fixed `random_seed` replaced
+the default OS-entropy seeding (which made the first several working
+cases irreproducible from run to run). The winning case (3 confident
+errors, at bit positions 7/16/173 of a real `encode174_91_nocrc`
+codeword) reproducibly makes the real `decode174_91` fail BP
+(`nharderror=-1`) while its hybrid call (`maxosd=2,norder=2`) succeeds
+via OSD's *second* saved BP snapshot specifically (the first fails its
+own CRC check) -- confirmed by instrumenting the harness's
+`decode174_91.f90` copy to print both `zsave` snapshots directly, which
+also became `Osd174_91Test`'s own bottom-up golden vector (calling
+`osd174_91` directly on that exact snapshot, bypassing BP's wrapping
+entirely). A second `Osd174_91` test case -- the same codeword's *raw*
+channel LLR, which the real decoder never feeds to `osd174_91` directly
+but which is still a well-defined call -- exercises the decoder's bad-CRC
+path (a negative `nharderror`) the happy-path case doesn't reach. Every
+Java stage matched the real compiled output on the first attempt once
+written, including the full end-to-end
+`Ldpc174_91HybridDecodeTest`/`CandidateDecoder` wiring: belief propagation
+alone fails on the captured signal exactly as the real bp-only decoder
+does, and the hybrid call recovers the same message, hard-error count,
+and codeword the real `decode174_91` found.
+
 ## Not yet ported (explicitly out of scope so far)
 
-- **Ordered-statistics decoding (OSD)**, the fallback the real decoder uses
-  for signals too weak for belief propagation alone
-  (`lib/ft8/osd174_91.f90`). The current decoder is bp-only, matching the
-  real decoder's own `maxosd < 0` configuration.
+- **Ordered-statistics decoding (OSD) for modes other than FT8** — phase 12
+  ported `osd174_91.f90` for FT8 specifically (see above); every other
+  mode's own OSD (FT4's reuse of the same LDPC code but a different
+  `ndepth`/`maxosd` wiring in `ft4_decode.f90`, plus `osd240_101.f90`/
+  `osd240_74.f90`/`osd128_90.f90`/`osdwspr.f90`) remains unported, each
+  still bp-only (or Fano-only for WSPR) as noted below.
 - **The rest of `packjt77`**: DXpedition mode, ARRL Field Day, RTTY contest,
   EU VHF contest, telemetry, and the "nonstandard call + one hashed call"
   message types (`pack77_01`/`03`/`06`/`3`/`4`/`5`). A message that would
@@ -919,12 +1000,13 @@ independent phases, was the right call.
   machine. This port is a *batch* decoder for both modes (a complete
   buffer in, messages out), matching WSJT-Z's own simple FT8 test driver
   (`ft8d.f90`) rather than the real app.
-- **AP (a-priori) decoding**, **OSD**, and **signal subtraction** within
-  `ft8b`/`ft4_decode` themselves — this port always runs BP-only with no
-  AP and no subtraction for both modes, matching the originals' own
-  `ndepth=1`, no-AP configuration exactly (not a reduced-capability subset
-  of a single configuration the originals also support, the *same*
-  configuration).
+- **AP (a-priori) decoding** and **signal subtraction** within
+  `ft8b`/`ft4_decode` themselves — this port always runs with no AP and no
+  subtraction for both modes, matching the originals' own no-AP
+  configuration exactly (not a reduced-capability subset of a single
+  configuration the originals also support, the *same* configuration).
+  FT4 remains BP-only (`ndepth=1`) as well; FT8 gained the hybrid bp+OSD
+  path in phase 12 (see above).
 - Reading real WAV/`.c2` files — the batch decoders take raw sample
   arrays; nothing in this project parses a `.wav` header yet.
 - **WSPR-specific**: the Jelinek stack decoder (`jelinek.c`, opt-in via

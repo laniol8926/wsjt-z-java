@@ -29,6 +29,20 @@ public final class Ldpc174_91Encoder {
             message[77 + b] = (crc >> (13 - b)) & 1;
         }
 
+        return encodeNoCrc(message);
+    }
+
+    /**
+     * Port of WSJT-Z's {@code lib/ft8/encode174_91_nocrc.f90}: a 91-bit
+     * message (already including its 14-bit CRC, or an arbitrary 91-bit
+     * vector -- {@code osd174_91.f90} calls this on unit vectors to build
+     * its generator matrix) straight to a 174-bit codeword, with no CRC
+     * computation step. Uses the same generator table as {@link #encode}.
+     */
+    public static int[] encodeNoCrc(int[] message) {
+        if (message.length != 91) {
+            throw new IllegalArgumentException("message must be exactly 91 bits");
+        }
         int[] codeword = new int[174];
         System.arraycopy(message, 0, codeword, 0, 91);
         for (int i = 0; i < 83; i++) {
