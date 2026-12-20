@@ -136,7 +136,7 @@ final class Msk144DecodeFrame {
         }
 
         int[] apmask = new int[128];
-        Ldpc128_90Decoder.Result decoded = Ldpc128_90Decoder.decode(llr, apmask);
+        Ldpc128_90Decoder.Result decoded = Ldpc128_90Decoder.decode(llr, apmask, 10);
         if (!decoded.success || decoded.nHardError < 0 || decoded.nHardError >= 18) {
             double[] softbitsOut = new double[144];
             System.arraycopy(softbits, 1, softbitsOut, 0, 144);

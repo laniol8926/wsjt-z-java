@@ -4,26 +4,28 @@ import com.wsjtz.ft8.ldpc.PlaTanh;
 
 /**
  * Port of {@code lib/bpdecode128_90.f90}: a log-domain belief-propagation
- * decoder for MSK144's (128,90) LDPC code. The same algorithm structure
- * as phase 1's {@code Ldpc174_91Decoder} (reusing {@link PlaTanh}
- * directly) -- just different dimensions, tables ({@link
- * Ldpc128_90Tables}), iteration count, early-stop thresholds, and CRC
- * ({@link Crc13}, 13 bits here vs FT8's 14).
+ * decoder for the (128,90) LDPC code shared by MSK144 and FT2. The same
+ * algorithm structure as phase 1's {@code Ldpc174_91Decoder} (reusing
+ * {@link PlaTanh} directly) -- just different dimensions, tables ({@link
+ * Ldpc128_90Tables}), early-stop thresholds, and CRC ({@link Crc13}, 13
+ * bits here vs FT8's 14). Public (and {@code maxIterations} a parameter
+ * rather than a private constant) so {@code com.wsjtz.ft2} can reuse it
+ * directly with its own iteration count, the same promotion phase 7 did
+ * for {@link PlaTanh}.
  */
-final class Ldpc128_90Decoder {
+public final class Ldpc128_90Decoder {
     private static final int N = Ldpc128_90Tables.N; // 128
     private static final int M = Ldpc128_90Tables.M; // 38
     private static final int NCW = Ldpc128_90Tables.NCW; // 3
     private static final int MAX_ROW = 11;
-    private static final int MAX_ITERATIONS = 10;
 
     private Ldpc128_90Decoder() {}
 
-    static final class Result {
-        final boolean success;
-        final int[] message77; // valid iff success
-        final int[] codeword; // 128 bits, valid iff success
-        final int nHardError; // -1 if decode failed
+    public static final class Result {
+        public final boolean success;
+        public final int[] message77; // valid iff success
+        public final int[] codeword; // 128 bits, valid iff success
+        public final int nHardError; // -1 if decode failed
 
         Result(boolean success, int[] message77, int[] codeword, int nHardError) {
             this.success = success;
@@ -39,8 +41,11 @@ final class Ldpc128_90Decoder {
 
     /** @param llr    128 log-likelihood-ratio soft bits (positive favors 1)
      *  @param apmask 128 a-priori mask entries (always 0 in this project's
-     *                no-AP scope) */
-    static Result decode(double[] llr, int[] apmask) {
+     *                no-AP scope)
+     *  @param maxIterations belief-propagation iteration cap (MSK144 uses
+     *                10, FT2 uses 40 -- a real difference between the two
+     *                real call sites, not a default) */
+    public static Result decode(double[] llr, int[] apmask, int maxIterations) {
         double[][] toc = new double[M][MAX_ROW];
         double[][] tov = new double[N][NCW];
         double[][] tanhtoc = new double[M][MAX_ROW];
@@ -58,7 +63,7 @@ final class Ldpc128_90Decoder {
         int ncnt = 0;
         int nclast = 0;
 
-        for (int iter = 0; iter <= MAX_ITERATIONS; iter++) {
+        for (int iter = 0; iter <= maxIterations; iter++) {
             for (int i = 0; i < N; i++) {
                 if (apmask[i] != 1) {
                     double sum = 0;

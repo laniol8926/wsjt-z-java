@@ -4,11 +4,11 @@ A from-scratch Java rewrite of `wsjt-z-ai5ii` (a customized WSJT-X/WSJT-Z),
 for portability — no Qt/gfortran/FFTW/Hamlib C++ toolchain to build, just a
 JVM.
 
-**Status: Phases 1-8 complete.** The FT8 mode's LDPC(174,91)
+**Status: Phases 1-9 complete.** The FT8 mode's LDPC(174,91)
 belief-propagation decode core, the standard-message packing layer
 (`packjt77`), the full FT8 sync/demodulation/audio pipeline, FT4 (WSJT-Z's
-faster sibling mode), WSPR, JT65, MSK144, and now Q65 have all been ported
-and verified against the real, compiled original. The headline milestone
+faster sibling mode), WSPR, JT65, MSK144, Q65, and now FT2 have all been
+ported and verified against the real, compiled original. The headline milestone
 from phase 3 still stands: **a real audio buffer, decoded to readable
 text, entirely in Java** — `Ft8BatchDecoderTest` feeds in a raw sample
 buffer and gets back `"K1ABC W9XYZ EN37"`, matching what WSJT-Z's own real
@@ -28,7 +28,13 @@ wholesale rather than needing its own parallel implementation — and phase
 structurally novel phase yet: a **non-binary** belief-propagation decoder
 over GF(64), using probability-distribution messages and a Fast
 Walsh-Hadamard Transform for check-node convolution instead of the
-log-domain binary LDPC used by every other channel code in this project.
+log-domain binary LDPC used by every other channel code in this project —
+and phase 9 repeats it once more for FT2 (`Ft2BatchDecoderTest`), WSJT-Z's
+experimental CPFSK mode: the smallest phase yet, reusing MSK144's
+(128,90) LDPC code and `packjt77` wholesale, but with a new demodulation
+technique -- direct correlation against ideal CPFSK phase trajectories,
+escalating from single-bit to coherent 9-bit sequence detection as sync
+quality allows.
 
 ## What's ported so far
 
@@ -393,6 +399,56 @@ search, no fine idf/idt re-search fallback) — see "Not yet ported" below.
   primary (non-fallback) path through `q65_dec0`/`q65_dec_q012`: a raw
   sample buffer in, a decoded message out.
 
+**Phase 9 — FT2 mode (batch decode):**
+
+FT2 is WSJT-Z's experimental mode: a 144-symbol, 1.92s binary CPFSK
+(modulation index h=0.8) signal. The smallest and most favorable phase
+for reuse yet -- confirmed directly from source: `genft2.f90` builds its
+144-bit channel vector as 16 sync bits plus a **128-bit codeword from
+`encode_128_90`**, the exact same LDPC(128,90) encoder MSK144 uses, and
+`ft2_decode.f90` decodes via **`bpdecode128_90`**, the exact same
+subroutine phase 7 already ported as `Ldpc128_90Decoder` (CRC-13
+included) -- the only difference being FT2's `max_iterations=40` versus
+MSK144's `10`, so this phase promoted that decoder to `public` with
+`maxIterations` as a parameter rather than a private constant, the same
+promotion phase 7 did for `PlaTanh`. `packjt77` is reused unmodified too.
+What's new is the demodulation technique itself: rather than per-symbol
+FFT tone detection or GF(64) fast-fading intrinsics, FT2 correlates the
+downconverted signal directly against ideal CPFSK reference phase
+trajectories for "0" and "1", escalating from single-bit noncoherent
+detection to coherent 3/5/7/9-bit sequence detection (brute-force
+enumerating every bit sequence of that length, `getbitmetric`'s max-log
+soft-bit metric) as long as sync quality holds up. Scoped to the real
+decoder's own reachable behavior: no shorthand/SWL messages (off by
+default, the same exclusion phase 7 made for MSK144), and no live
+PortAudio/PTT/GUI orchestration (`ft2.f90`'s own single-file CLI branch
+is this phase's actual shape) -- see "Not yet ported" below.
+
+- `com.wsjtz.ft2.Ft2Params` — constants (`ft2_params.f90`).
+- `com.wsjtz.ft2.Ft2CandidateSearch` — the candidate search
+  (`getcandidates2a.f90`): an averaged, zero-padded symbol power
+  spectrum, 3-point smoothed, normalized by its own 30th-percentile
+  value, returning the single highest local-maximum peak above a fixed
+  threshold -- inherently at most one candidate, not a scope reduction.
+- `com.wsjtz.ft2.Ft2Downsample` — FFT-based downconvert+decimate from
+  12000 Sa/s to 750 Sa/s centered on the candidate frequency, Gaussian-
+  windowed (`ft2_downsample`, in `ft2_decode.f90`).
+- `com.wsjtz.ft2.Ft2CandidateDecoder` — the DT/frequency fine search
+  (correlating against the 16-bit sync pattern using the same CPFSK-
+  reference-correlation-with-phase-rotation technique as the main
+  demod), the escalating coherent-sequence soft-bit demod, and LDPC
+  decode + `unpack77`. One real subtlety surfaced while porting this:
+  the original's per-nseq soft-bit array (`sbits3`) *persists* across
+  escalation steps -- each step overwrites only its actively-computed
+  center range (`nbit/2+1 .. 144-nbit/2`), leaving the edge positions at
+  their previous (shorter-sequence) values, which matters because the
+  16-bit sync-quality check reads those edge positions too. Reproduced
+  exactly by threading the same array through each escalation step
+  rather than starting fresh.
+- `com.wsjtz.ft2.Ft2BatchDecoder` — ties it together, mirroring
+  `ft2.f90`'s own single-file CLI branch: a raw sample buffer in, a
+  decoded message out.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
@@ -612,6 +668,33 @@ just the raw spectrum. `Q65BatchDecoderTest` is the capstone: it recovers
 "K1ABC W9XYZ EN37" at freq=1500.000 Hz, dt=-0.150, end to end from the
 raw buffer, matching the real decoder exactly.
 
+Phase 9 followed the same approach for FT2, in a throwaway harness built
+from `ft2_decode.f90`/`getcandidates2a.f90`/`genft2.f90`/`ft2_iwave.f90`
+plus their real dependencies (`packjt77`, `bpdecode128_90`+
+`ldpc_128_90_reordered_parity`+`encode_128_90`, `crc`/`crc13.cpp`,
+`four2a`, `db`). Since no standalone `ft2sim`-style driver exists, a
+small one-off program called `ft2_iwave`/`genft2` directly to generate a
+synthetic "K1ABC W9XYZ EN37" CPFSK signal (1500 Hz, SNR=-10dB), the same
+role `q65_roundtrip.f90` played in phase 8. Verified bottom-up:
+`Ft2CandidateSearch` against the real `getcandidates2a`'s single
+candidate (1500.0 Hz exactly); `Ft2Downsample` against five real complex
+samples from `ft2_downsample` at that candidate; and a second, more
+detailed instrumented driver (replaying `ft2_decode`'s own DT/frequency
+search, sync correlation, and escalating coherent-sequence demod step by
+step with the real subroutines) confirmed a real, load-bearing property
+of the algorithm: at this SNR, the single-bit noncoherent pass alone
+(`nseq=1`) genuinely fails (`nharderror=-1`), and only the 3-bit coherent
+escalation (`nseq=2`) succeeds -- confirming the escalating-sequence
+logic is not an unreachable embellishment but the actual mechanism a
+real decode depends on here, and giving real golden values for the
+soft-bit arrays at both the failing and succeeding escalation steps.
+`Ft2BatchDecoderTest` is the capstone: it recovers "K1ABC W9XYZ EN37" at
+freq=1500.0 Hz, dt=0.00, snr=11 end to end from the raw buffer, matching
+the real decoder exactly, on the first run against the real golden
+vectors -- the second phase in a row (after MSK144) where reusing a
+proven LDPC/message layer wholesale, rather than re-deriving it, paid
+off immediately.
+
 ## Not yet ported (explicitly out of scope so far)
 
 - **Ordered-statistics decoding (OSD)**, the fallback the real decoder uses
@@ -681,7 +764,16 @@ raw buffer, matching the real decoder exactly.
   file, `q65_hist`/`q65_hist2`); the drift search itself (`max_drift`
   fixed to 0); and the Gaussian fading model (`fadengauss.c` -- every
   real call site hardcodes `nFadingModel=1`, Lorentzian).
-- Every other mode (FT2, FST4/FST4W), the GUI, rig control, the
+- **FT2-specific**: shorthand/SWL messages (`genmsk40.f90`, the
+  `<CALL1 CALL2> RPT` format, off by default -- the same exclusion phase
+  7 made for MSK144); the live PortAudio/PTT/GUI orchestration in
+  `ft2.f90` (device setup, `ft2.ini`, PTT keying) and its "assume most
+  recent decode conveys hiscall"/`nrx`-tracking live-QSO-state logic in
+  `ft2_decode.f90` -- this port decodes each buffer independently, like
+  every other phase; `ft2_gfsk_iwave.f90`/`gfsk_pulse.f90` (confirmed
+  dead code: nothing in the real build calls them, which uses
+  `ft2_iwave.f90` instead).
+- Every other mode (FST4/FST4W), the GUI, rig control, the
   logbook, and everything else in the original ~350k-line codebase.
 
 ## Building

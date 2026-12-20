@@ -23,7 +23,7 @@ class Ldpc128_90DecoderTest {
     void decodesACleanCodewordExactly() {
         double[] llr = toLlr(CODEWORD, 10.0);
         int[] apmask = new int[128];
-        Ldpc128_90Decoder.Result result = Ldpc128_90Decoder.decode(llr, apmask);
+        Ldpc128_90Decoder.Result result = Ldpc128_90Decoder.decode(llr, apmask, 10);
         assertTrue(result.success);
         assertEqualsMessage(CODEWORD, result.message77);
     }
@@ -42,7 +42,7 @@ class Ldpc128_90DecoderTest {
             llr[p] = -llr[p] * 0.1;
         }
         int[] apmask = new int[128];
-        Ldpc128_90Decoder.Result result = Ldpc128_90Decoder.decode(llr, apmask);
+        Ldpc128_90Decoder.Result result = Ldpc128_90Decoder.decode(llr, apmask, 10);
         assertTrue(result.success, "expected a corrected decode");
         assertEqualsMessage(CODEWORD, result.message77);
     }
@@ -55,7 +55,7 @@ class Ldpc128_90DecoderTest {
             llr[i] = random.nextGaussian();
         }
         int[] apmask = new int[128];
-        Ldpc128_90Decoder.Result result = Ldpc128_90Decoder.decode(llr, apmask);
+        Ldpc128_90Decoder.Result result = Ldpc128_90Decoder.decode(llr, apmask, 10);
         assertTrue(!result.success);
     }
 
