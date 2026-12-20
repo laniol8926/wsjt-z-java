@@ -4,11 +4,11 @@ A from-scratch Java rewrite of `wsjt-z-ai5ii` (a customized WSJT-X/WSJT-Z),
 for portability — no Qt/gfortran/FFTW/Hamlib C++ toolchain to build, just a
 JVM.
 
-**Status: Phases 1-9 complete.** The FT8 mode's LDPC(174,91)
+**Status: Phases 1-10 complete.** The FT8 mode's LDPC(174,91)
 belief-propagation decode core, the standard-message packing layer
 (`packjt77`), the full FT8 sync/demodulation/audio pipeline, FT4 (WSJT-Z's
-faster sibling mode), WSPR, JT65, MSK144, Q65, and now FT2 have all been
-ported and verified against the real, compiled original. The headline milestone
+faster sibling mode), WSPR, JT65, MSK144, Q65, FT2, and now FST4 have all
+been ported and verified against the real, compiled original. The headline milestone
 from phase 3 still stands: **a real audio buffer, decoded to readable
 text, entirely in Java** — `Ft8BatchDecoderTest` feeds in a raw sample
 buffer and gets back `"K1ABC W9XYZ EN37"`, matching what WSJT-Z's own real
@@ -29,12 +29,19 @@ structurally novel phase yet: a **non-binary** belief-propagation decoder
 over GF(64), using probability-distribution messages and a Fast
 Walsh-Hadamard Transform for check-node convolution instead of the
 log-domain binary LDPC used by every other channel code in this project —
-and phase 9 repeats it once more for FT2 (`Ft2BatchDecoderTest`), WSJT-Z's
+phase 9 repeats it once more for FT2 (`Ft2BatchDecoderTest`), WSJT-Z's
 experimental CPFSK mode: the smallest phase yet, reusing MSK144's
 (128,90) LDPC code and `packjt77` wholesale, but with a new demodulation
 technique -- direct correlation against ideal CPFSK phase trajectories,
 escalating from single-bit to coherent 9-bit sequence detection as sync
-quality allows.
+quality allows -- and phase 10 repeats it once more for FST4
+(`Fst4BatchDecoderTest`), WSJT-Z's slow weak-signal 4-FSK mode: the
+largest and most intricate phase surveyed yet (a 1025-line top-level
+decoder), narrowed down via the same "exclude AP/OSD/sibling-mode"
+precedent as every earlier phase to a fourth channel code
+(LDPC(240,101)/CRC-24) and a new 4-tier divide-and-conquer coherent
+bit-metric extraction that escalates all the way to full 8-symbol
+(65536-sequence) coherent correlation.
 
 ## What's ported so far
 
@@ -449,6 +456,90 @@ is this phase's actual shape) -- see "Not yet ported" below.
   `ft2.f90`'s own single-file CLI branch: a raw sample buffer in, a
   decoded message out.
 
+**Phase 10 — FST4 mode (batch decode):**
+
+FST4 is WSJT-Z's slow, weak-signal 4-FSK mode, supporting T/R periods
+from 15s up to 1800s (30 minutes) -- the largest and most intricate
+phase surveyed yet (`fst4_decode.f90` alone is 1025 lines), but almost
+all of that size turned out to be dead code, AP/OSD machinery already
+excluded in every prior phase, or configuration breadth (T/R periods,
+and FST4W -- a structurally separate WSPR-like sibling mode reached only
+through `iwspr=1` branches throughout the same file, excluded the same
+way WSPR-15 and JT65 Mode B/C were) this phase narrows to one setting,
+matching precedent exactly rather than inventing new kinds of
+exclusions. Scoped to `ntrperiod=15` (the shortest, simplest, and
+computationally smallest configuration -- `nfft1=180000` vs e.g.
+3,594,240 for 300s), `iwspr=0`, `ndepth=1` (which already turns off AP
+and frame jitter in the original), `emedelay=0`, no noise blanking --
+see "Not yet ported" below.
+
+- `com.wsjtz.fst4.Fst4Params` — constants (`fst4_params.f90`) plus the
+  `ntrperiod=15`-specific derived values from `fst4_decode.f90`.
+- `com.wsjtz.fst4.Fst4Baseline` — fits a quadratic noise baseline to a
+  power spectrum (`fst4_baseline.f90`), reusing phase 3's
+  `SpectrumBaseline.percentile`/`polyfit` directly. Surfaced a real
+  subtlety: the original's `sbase=0.0` initialization, left untouched
+  outside its fitted range, becomes `10**(0/10)=1.0` (not 0) after the
+  final exponentiation it applies to the *whole* array -- an easy miss
+  that would have wrongly zeroed out (rather than neutrally defaulted)
+  the candidate-normalization step just outside the fit window.
+- `com.wsjtz.fst4.Fst4CandidateSearch` — the candidate search
+  (`get_candidates_fst4.f90`): a low-resolution power spectrum, a 4-tone
+  cross-correlation against it, baseline-normalized, then the
+  CLEAN-algorithm iterative peak-removal candidate list (up to 200
+  candidates).
+- `com.wsjtz.fst4.Fst4Downsample` — FFT-based downconvert+decimate
+  centered on a candidate frequency (`fst4_downsample.f90`), a
+  brick-wall (unwindowed) cutoff unlike every other phase's Gaussian-
+  windowed downsample.
+- `com.wsjtz.fst4.Fst4Sync` — correlates against the two 8-symbol
+  Costas-like sync words at the frame's 5 sync positions
+  (`sync_fst4`/`fst4_sync_search`), a 2-stage (coarse then fine)
+  frequency/time grid search, specialized to full 8-symbol coherent
+  combination (`nsyncoh=8`, this phase's chosen depth) and `hmod=1`
+  (fixed throughout the original).
+- `com.wsjtz.fst4.Fst4BitMetrics` — the 4-tier coherent bit-metric
+  extraction (`get_fst4_bitmetrics.f90`): 1-symbol correlations combine
+  into 2-symbol, those into 4-symbol, those into the full 8-symbol
+  group (a 65536-entry brute-force table at the top tier), Gray-mapped,
+  with a max-log soft-bit metric extracted at each tier and two
+  separate hard-decision sync-quality gates (one on raw per-symbol tone
+  matching, one on the first tier's hard bits).
+- `com.wsjtz.fst4.Ldpc240_101Tables`/`Ldpc240_101Decoder` — the
+  (240,101) LDPC code: the same belief-propagation algorithm as every
+  prior phase's LDPC decoder (reusing `com.wsjtz.ft8.ldpc.PlaTanh`
+  directly), different dimensions and tables (parsed via a script, like
+  every prior phase's LDPC tables), BP-only -- the original is a hybrid
+  BP+OSD decoder, but BP runs first and returns immediately on a valid
+  CRC-24 codeword, so excluding OSD (`osd240_101.f90`, only reached
+  after 30 failed BP iterations) matches this project's own documented
+  FT8 `maxosd<0` precedent, not a new kind of reduction. One subtlety
+  this port replicates deliberately: the all-zero codeword is always a
+  trivially valid (but never real) decode for any linear code with a
+  linear CRC, so it's explicitly rejected, matching the original's own
+  `count(cw.eq.1).eq.0` guard.
+- `com.wsjtz.fst4.Ldpc240_101Encoder` + `Crc24` — a systematic
+  generator-matrix encoder (`encode240_101.f90`) and a bit-shift-
+  register CRC-24 (`get_crc24.f90`, the same LFSR-based CRC family as
+  every prior phase). The encoder is not a TX feature here: after a
+  successful decode, `Fst4CandidateDecoder` re-encodes the message to
+  regenerate the expected channel tones for the post-decode SNR
+  estimate -- the same load-bearing-but-not-TX role `QraEncoder` played
+  for Q65's Es/No estimate.
+- `com.wsjtz.fst4.Fst4Message` — the fixed 77-bit `rvec` XOR whitening
+  applied before CRC-24/LDPC encoding (the same kind of whitening step
+  already ported for FT4, though FST4's constant is transcribed fresh,
+  nothing else is shared between the two message layers) plus the
+  tone-regeneration logic from `genfst4.f90`'s `get_fst4_tones_from_bits`
+  Fortran `ENTRY` point -- reusing `com.wsjtz.ft8.message.Packjt77`
+  directly for `pack77`/`unpack77` itself.
+- `com.wsjtz.fst4.Fst4CandidateDecoder`/`Fst4BatchDecoder` — ties it
+  together: per-candidate sync refinement, bit-metric extraction, the 4
+  escalating coherence-tier decode attempts, the post-decode SNR
+  estimate, and duplicate-message filtering across candidates --
+  `Fst4BatchDecoder` mirroring every prior phase's batch-decoder shape
+  (a raw sample buffer in, decoded messages out).
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
@@ -695,6 +786,37 @@ vectors -- the second phase in a row (after MSK144) where reusing a
 proven LDPC/message layer wholesale, rather than re-deriving it, paid
 off immediately.
 
+Phase 10 followed the same approach for FST4, in a throwaway harness
+built from `fst4_decode.f90`/`get_candidates_fst4`/`fst4_downsample`/
+`sync_fst4`/`fst4_sync_search`/`get_fst4_bitmetrics`/`decode240_101`/
+`encode240_101`/`get_crc24`/`genfst4.f90` plus their real dependencies
+(`packjt77`, `four2a`, `pctile`/`polyfit`, `platanh`, `crc`) -- and,
+unlike FT2, a real TX simulator driver already existed (`fst4sim.f90`),
+compiled and run directly to generate a synthetic "K1ABC W9XYZ EN37"
+signal (ntrperiod=15, 1500 Hz, SNR=-15dB). Verified bottom-up, each
+stage against real compiled output on that exact signal:
+`Fst4CandidateSearch` against the real top candidate (1525.0 Hz -- the
+TX carrier's own `f0+1.5*baud` convention, not the nominal 1500 Hz);
+`Fst4Downsample`/`Fst4Sync` against real intermediate downsampled
+samples and the real sync search's (sbest, fcbest, isbest);
+`Ldpc240_101Encoder`+`Crc24` against a real `encode240_101`/
+`get_crc24` round trip; `Ldpc240_101Decoder` against a real clean/
+corrected/uncorrectable codeword (the same soft-corruption pattern used
+since MSK144); `Fst4Message` against the real 160-symbol channel-tone
+sequence `genfst4` printed directly; and `Fst4BitMetrics` against 80
+real intermediate bit-metric values (20 each across all 4 coherence
+tiers) for the real sync-refined candidate -- all of which matched on
+the first attempt, including the full 65536-entry top-tier correlation.
+`Fst4BatchDecoderTest` is the capstone: it recovers "K1ABC W9XYZ EN37"
+at freq=1500.0 Hz, dt=-0.001, snr=-15, matching the real decoder
+exactly, on the first run against the real golden vectors -- despite
+this being the largest phase surveyed, careful upfront reconciliation
+of a few non-obvious original-source details before writing any Java
+(the baseline's post-exponentiation default, the `fa`/`fb` vs `nfa`/
+`nfb` window-widening distinction, the `ntrperiod=15`-specific DT
+formula, the all-zero-codeword guard) meant every stage matched without
+a single debugging cycle once code was written.
+
 ## Not yet ported (explicitly out of scope so far)
 
 - **Ordered-statistics decoding (OSD)**, the fallback the real decoder uses
@@ -773,8 +895,24 @@ off immediately.
   every other phase; `ft2_gfsk_iwave.f90`/`gfsk_pulse.f90` (confirmed
   dead code: nothing in the real build calls them, which uses
   `ft2_iwave.f90` instead).
-- Every other mode (FST4/FST4W), the GUI, rig control, the
-  logbook, and everything else in the original ~350k-line codebase.
+- **FST4-specific**: FST4W (`iwspr=1` throughout `fst4_decode.f90`) --
+  a structurally separate mode: the (240,74) code, the `Keff=50/66`
+  two-stage decode with a no-CRC fallback validated only against a
+  persistent callsign hash table (`fst4w_calls.txt`), `<...>`
+  hash-decoding display; AP decoding (`itry>nblock`,
+  `naptypes`/`apbits`/`mcq`/`mrrr`/`m73`/`mrr73`) -- already off at this
+  phase's chosen `ndepth=1`; OSD (`osd240_101.f90`) -- BP-only, matching
+  this project's own documented FT8 `maxosd<0` precedent; the
+  noise-blanker NB-percentage search and frame-offset jitter search --
+  both already collapse to a single pass at this phase's chosen
+  `nb=0`/`ndepth=1`; `dopspread` (Doppler-spread estimate) -- gated
+  behind a debug/plotting trigger file, display-only; every T/R period
+  except 15s, and nonzero `emedelay` (EME search) -- this phase's single
+  fixed configuration; `bpdecode240_101.f90`/`bpdecode240_74.f90`/
+  `get_fst4_bitmetrics2.f90` -- confirmed dead code, unreachable from
+  the real decode path.
+- Every other mode, the GUI, rig control, the logbook, and everything
+  else in the original ~350k-line codebase.
 
 ## Building
 
