@@ -1,5 +1,6 @@
 package com.wsjtz.android;
 
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
@@ -34,6 +35,7 @@ final class SlotCaptureEngine {
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     private volatile String mode;
+    private volatile AudioDeviceInfo preferredDevice;
     private AudioRecord audioRecord;
     private Thread captureThread;
     private Thread schedulerThread;
@@ -57,6 +59,11 @@ final class SlotCaptureEngine {
         this.mode = mode;
     }
 
+    /** Null means system default input routing (this port's original behavior). */
+    void setPreferredAudioDevice(AudioDeviceInfo device) {
+        this.preferredDevice = device;
+    }
+
     @SuppressWarnings("MissingPermission") // caller (MainActivity) checks RECORD_AUDIO first
     void start() {
         int minBufferBytes = AudioRecord.getMinBufferSize(
@@ -64,6 +71,9 @@ final class SlotCaptureEngine {
         int bufferBytes = Math.max(minBufferBytes, SlotTiming.SAMPLE_RATE_HZ * 2);
         audioRecord = new AudioRecord(MediaRecorder.AudioSource.MIC, SlotTiming.SAMPLE_RATE_HZ,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferBytes);
+        if (preferredDevice != null) {
+            audioRecord.setPreferredDevice(preferredDevice);
+        }
         audioRecord.startRecording();
 
         // A fresh pool each start(): the previous one (if any) was shut down

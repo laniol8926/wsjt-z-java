@@ -12,7 +12,7 @@
     </item>
     <item android:id="@+id/menu_config" android:title="Config">
         <menu>
-            <item android:id="@+id/menu_config_stub" android:title="@string/not_yet_implemented" android:enabled="false" />
+            <item android:id="@+id/menu_config_settings" android:title="Settings..." />
         </menu>
     </item>
     <item android:id="@+id/menu_view" android:title="View">

@@ -1,8 +1,11 @@
 package com.wsjtz.android;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Typeface;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.os.Bundle;
 import android.text.Layout;
 import android.view.GestureDetector;
@@ -46,6 +49,13 @@ public final class MainActivity extends AppCompatActivity {
     // out to find which frequency a tapped Band Activity line belongs to.
     private static final Pattern DECODE_LINE = Pattern.compile(
             "^\\s*(\\S+)\\s+(-?\\d+)\\s+(\\S+)\\s+(-?\\d+)\\s*~\\s*(.*)$");
+    // "CALL" stays a literal placeholder (the other station's callsign --
+    // unknown until QSO automation exists); MYCALL/GRID get substituted
+    // with the configured station's own call/grid in refreshTxMacroText().
+    private static final String[] TX_TEMPLATES = {
+        "CQ CALL GRID", "CALL MYCALL GRID", "CALL MYCALL +18", "CALL MYCALL R+18",
+        "CALL MYCALL RRR", "CALL MYCALL 73"
+    };
 
     private TextView bandActivityText;
     private TextView rxFrequencyText;
@@ -54,6 +64,7 @@ public final class MainActivity extends AppCompatActivity {
 
     private SlotCaptureEngine engine;
     private final List<SlotDecode> bandActivityDecodes = new ArrayList<>();
+    private final List<EditText> txMacroEditTexts = new ArrayList<>();
     private String currentMode = "FT8";
 
     @Override
@@ -90,6 +101,12 @@ public final class MainActivity extends AppCompatActivity {
         engine = new SlotCaptureEngine(this::onDecode, currentMode);
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshTxMacroText();
+    }
+
     private void startMonitoring() {
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
                 != PackageManager.PERMISSION_GRANTED) {
@@ -97,8 +114,37 @@ public final class MainActivity extends AppCompatActivity {
                     this, new String[] {Manifest.permission.RECORD_AUDIO}, REQUEST_RECORD_AUDIO);
             return;
         }
+        engine.setPreferredAudioDevice(findPreferredAudioDevice());
         engine.start();
         statusBarText.setText("Rx -- monitoring " + currentMode);
+    }
+
+    /** Resolves the device id saved from SettingsActivity to a live AudioDeviceInfo, if still connected. */
+    private AudioDeviceInfo findPreferredAudioDevice() {
+        int preferredId = StationSettings.preferredAudioDeviceId(this);
+        if (preferredId == StationSettings.NO_DEVICE_ID) {
+            return null;
+        }
+        AudioManager audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
+        for (AudioDeviceInfo device : audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
+            if (device.getId() == preferredId) {
+                return device;
+            }
+        }
+        return null; // saved device no longer connected -- fall back to system default
+    }
+
+    private void refreshTxMacroText() {
+        String call = StationSettings.myCall(this);
+        String grid = StationSettings.myGrid(this);
+        String callText = call.isEmpty() ? "MYCALL" : call;
+        String gridText = grid.isEmpty() ? "GRID" : grid;
+        for (int i = 0; i < txMacroEditTexts.size(); i++) {
+            String text = TX_TEMPLATES[i]
+                    .replaceAll("\\bMYCALL\\b", callText)
+                    .replaceAll("\\bGRID\\b", gridText);
+            txMacroEditTexts.get(i).setText(text);
+        }
     }
 
     private void stopMonitoring() {
@@ -143,6 +189,10 @@ public final class MainActivity extends AppCompatActivity {
             if (btnMonitor.isChecked()) {
                 statusBarText.setText("Rx -- monitoring " + currentMode);
             }
+            return true;
+        }
+        if (id == R.id.menu_config_settings) {
+            startActivity(new Intent(this, SettingsActivity.class));
             return true;
         }
         return super.onOptionsItemSelected(item);
@@ -222,11 +272,7 @@ public final class MainActivity extends AppCompatActivity {
         // rows is managed by hand below instead.
         List<RadioButton> allTxRadios = new ArrayList<>();
 
-        String[] placeholders = {
-            "CQ CALL GRID", "CALL MYCALL GRID", "CALL MYCALL +18", "CALL MYCALL R+18",
-            "CALL MYCALL RRR", "CALL MYCALL 73"
-        };
-        for (int i = 0; i < placeholders.length; i++) {
+        for (int i = 0; i < TX_TEMPLATES.length; i++) {
             int txNumber = i + 1;
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -246,11 +292,12 @@ public final class MainActivity extends AppCompatActivity {
             row.addView(radioButton);
 
             EditText editText = new EditText(this);
-            editText.setText(placeholders[i]);
+            editText.setText(TX_TEMPLATES[i]);
             editText.setTypeface(Typeface.MONOSPACE);
             LinearLayout.LayoutParams editParams =
                     new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
             row.addView(editText, editParams);
+            txMacroEditTexts.add(editText);
 
             Button sendButton = new Button(this);
             sendButton.setText("Tx" + txNumber);
