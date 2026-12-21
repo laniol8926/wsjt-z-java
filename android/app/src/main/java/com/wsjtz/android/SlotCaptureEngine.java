@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
@@ -29,13 +30,14 @@ import java.util.function.Consumer;
 final class SlotCaptureEngine {
     private final Consumer<SlotDecode> listener;
     private final ShortRingBuffer ring;
-    private final ExecutorService pool;
+    private final int poolThreads;
     private final AtomicBoolean running = new AtomicBoolean(false);
 
     private volatile String mode;
     private AudioRecord audioRecord;
     private Thread captureThread;
     private Thread schedulerThread;
+    private ExecutorService pool;
 
     SlotCaptureEngine(Consumer<SlotDecode> listener, String initialMode) {
         SlotTiming.periodSecondsForMode(initialMode); // validates
@@ -47,8 +49,7 @@ final class SlotCaptureEngine {
         // Headroom beyond one full period, same reasoning as the Python port.
         this.ring = new ShortRingBuffer(SlotTiming.samplesForPeriod(maxPeriod) * 2);
 
-        int threads = Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
-        this.pool = Executors.newFixedThreadPool(threads);
+        this.poolThreads = Math.max(1, Runtime.getRuntime().availableProcessors() - 1);
     }
 
     void setMode(String mode) {
@@ -64,6 +65,10 @@ final class SlotCaptureEngine {
         audioRecord = new AudioRecord(MediaRecorder.AudioSource.MIC, SlotTiming.SAMPLE_RATE_HZ,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferBytes);
         audioRecord.startRecording();
+
+        // A fresh pool each start(): the previous one (if any) was shut down
+        // for good by stop() and can never accept tasks again.
+        pool = Executors.newFixedThreadPool(poolThreads);
 
         running.set(true);
         captureThread = new Thread(this::captureLoop, "slot-capture-audio");
@@ -85,7 +90,9 @@ final class SlotCaptureEngine {
             audioRecord.release();
             audioRecord = null;
         }
-        pool.shutdownNow();
+        if (pool != null) {
+            pool.shutdownNow();
+        }
     }
 
     private void captureLoop() {
@@ -110,7 +117,13 @@ final class SlotCaptureEngine {
             int nSamples = SlotTiming.samplesForPeriod(SlotTiming.periodSecondsForMode(activeMode));
             short[] snapshot = ring.snapshotLast(nSamples);
             String hhmmss = formatHhmmss(boundary);
-            pool.submit(() -> decodeAndDispatch(snapshot, activeMode, hhmmss));
+            try {
+                pool.submit(() -> decodeAndDispatch(snapshot, activeMode, hhmmss));
+            } catch (RejectedExecutionException e) {
+                // stop() shut the pool down concurrently with this submit --
+                // we're on our way out anyway, so just drop this slot.
+                return;
+            }
         }
     }
 
