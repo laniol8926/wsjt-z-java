@@ -1,0 +1,265 @@
+package com.wsjtz.android;
+
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.text.Layout;
+import android.view.GestureDetector;
+import android.view.Menu;
+import android.view.MenuItem;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.TextView;
+import android.widget.Toast;
+import android.widget.ToggleButton;
+
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+
+import com.google.android.material.appbar.MaterialToolbar;
+import com.google.android.material.tabs.TabLayout;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Single Activity recreating the real mainwindow.ui's shape (toolbar/menu,
+ * top control row, Band Activity + Rx Frequency decode panes, a QSO-controls
+ * tab strip with Tx1-6 macro rows, a status bar) -- see activity_main.xml.
+ * Only live FT8/FT4 Rx decode, mode switching, and tap-to-track into Rx
+ * Frequency are actually wired up this phase; everything else is present
+ * but inert, same "load the real shape, wire a slice" approach Phase 18
+ * used for the desktop app's real .ui file.
+ */
+public final class MainActivity extends AppCompatActivity {
+    private static final int REQUEST_RECORD_AUDIO = 1;
+    // "%6s %4.0f %5s %5.0f ~  %s" from SlotDecode.formatLine(), parsed back
+    // out to find which frequency a tapped Band Activity line belongs to.
+    private static final Pattern DECODE_LINE = Pattern.compile(
+            "^\\s*(\\S+)\\s+(-?\\d+)\\s+(\\S+)\\s+(-?\\d+)\\s*~\\s*(.*)$");
+
+    private TextView bandActivityText;
+    private TextView rxFrequencyText;
+    private TextView statusBarText;
+    private ToggleButton btnMonitor;
+
+    private SlotCaptureEngine engine;
+    private final List<SlotDecode> bandActivityDecodes = new ArrayList<>();
+    private String currentMode = "FT8";
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+
+        MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        setSupportActionBar(toolbar);
+
+        bandActivityText = findViewById(R.id.bandActivityText);
+        rxFrequencyText = findViewById(R.id.rxFrequencyText);
+        statusBarText = findViewById(R.id.statusBarText);
+        btnMonitor = findViewById(R.id.btnMonitor);
+
+        findViewById(R.id.btnErase).setOnClickListener(v -> {
+            bandActivityDecodes.clear();
+            bandActivityText.setText("");
+            rxFrequencyText.setText("");
+        });
+
+        btnMonitor.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (isChecked) {
+                startMonitoring();
+            } else {
+                stopMonitoring();
+            }
+        });
+
+        setUpBandActivityTapToTrack();
+        setUpQsoTabs();
+        buildTxMacroRows();
+
+        engine = new SlotCaptureEngine(this::onDecode, currentMode);
+    }
+
+    private void startMonitoring() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(
+                    this, new String[] {Manifest.permission.RECORD_AUDIO}, REQUEST_RECORD_AUDIO);
+            return;
+        }
+        engine.start();
+        statusBarText.setText("Rx -- monitoring " + currentMode);
+    }
+
+    private void stopMonitoring() {
+        engine.stop();
+        statusBarText.setText("Idle");
+    }
+
+    @Override
+    public void onRequestPermissionsResult(
+            int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_RECORD_AUDIO) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                startMonitoring();
+            } else {
+                btnMonitor.setChecked(false);
+                Toast.makeText(this, "Microphone permission is required to monitor", Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private void onDecode(SlotDecode decode) {
+        runOnUiThread(() -> {
+            bandActivityDecodes.add(decode);
+            bandActivityText.append(decode.formatLine() + "\n");
+        });
+    }
+
+    @Override
+    public boolean onCreateOptionsMenu(Menu menu) {
+        getMenuInflater().inflate(R.menu.main_menu, menu);
+        return true;
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(MenuItem item) {
+        int id = item.getItemId();
+        if (id == R.id.menu_mode_ft8 || id == R.id.menu_mode_ft4) {
+            item.setChecked(true);
+            currentMode = (id == R.id.menu_mode_ft8) ? "FT8" : "FT4";
+            engine.setMode(currentMode);
+            if (btnMonitor.isChecked()) {
+                statusBarText.setText("Rx -- monitoring " + currentMode);
+            }
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
+    }
+
+    /** Tapping a Band Activity line tracks that frequency into Rx Frequency -- real WSJT-X behavior (there, a double-click). */
+    private void setUpBandActivityTapToTrack() {
+        GestureDetector detector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+            @Override
+            public boolean onSingleTapUp(MotionEvent e) {
+                Layout layout = bandActivityText.getLayout();
+                if (layout == null) {
+                    return false;
+                }
+                int line = layout.getLineForVertical((int) e.getY());
+                int start = layout.getLineStart(line);
+                int end = layout.getLineEnd(line);
+                CharSequence tapped = bandActivityText.getText().subSequence(start, end);
+                trackFrequencyOf(tapped.toString());
+                return true;
+            }
+        });
+        bandActivityText.setOnTouchListener((v, event) -> detector.onTouchEvent(event));
+    }
+
+    private void trackFrequencyOf(String tappedLine) {
+        Matcher m = DECODE_LINE.matcher(tappedLine);
+        if (!m.matches()) {
+            return;
+        }
+        int freq = Integer.parseInt(m.group(4).trim());
+
+        StringBuilder sb = new StringBuilder();
+        for (SlotDecode d : bandActivityDecodes) {
+            if (Math.round(d.freqHz) == freq) {
+                sb.append(d.formatLine()).append('\n');
+            }
+        }
+        rxFrequencyText.setText(sb.toString());
+    }
+
+    private void setUpQsoTabs() {
+        TabLayout tabs = findViewById(R.id.qsoTabs);
+        View standardPage = findViewById(R.id.qsoStandardPage);
+        TextView otherPage = findViewById(R.id.qsoOtherPage);
+        tabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
+            @Override
+            public void onTabSelected(TabLayout.Tab tab) {
+                boolean isStandard = tab.getPosition() == 0;
+                standardPage.setVisibility(isStandard ? View.VISIBLE : View.GONE);
+                otherPage.setVisibility(isStandard ? View.GONE : View.VISIBLE);
+            }
+
+            @Override
+            public void onTabUnselected(TabLayout.Tab tab) {}
+
+            @Override
+            public void onTabReselected(TabLayout.Tab tab) {}
+        });
+    }
+
+    /**
+     * Tx1-6 macro rows (real app: txrb1-6 radio buttons + tx1-6 text + txb1/
+     * 2/4/5 send buttons). Sending is not yet implemented -- WSJT-Z's real Tx
+     * path needs a GFSK-shaped audio synthesizer from channel tones, which
+     * doesn't exist anywhere in this port yet (Ft8Encode only derives the
+     * tones themselves, for comparing against the real ft8code tool -- it
+     * was never an audio encoder). Flagged here rather than silently
+     * stubbed, so tapping Send says so instead of doing nothing.
+     */
+    private void buildTxMacroRows() {
+        LinearLayout container = findViewById(R.id.qsoStandardPage);
+        // Not nested in a single RadioGroup: each row is its own
+        // LinearLayout (a RadioButton can only have one parent, and a
+        // RadioGroup IS that parent, which would conflict with laying
+        // each one out alongside its EditText/Button). Exclusivity across
+        // rows is managed by hand below instead.
+        List<RadioButton> allTxRadios = new ArrayList<>();
+
+        String[] placeholders = {
+            "CQ CALL GRID", "CALL MYCALL GRID", "CALL MYCALL +18", "CALL MYCALL R+18",
+            "CALL MYCALL RRR", "CALL MYCALL 73"
+        };
+        for (int i = 0; i < placeholders.length; i++) {
+            int txNumber = i + 1;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setPadding(0, 4, 0, 4);
+
+            RadioButton radioButton = new RadioButton(this);
+            radioButton.setId(View.generateViewId());
+            if (txNumber == 1) {
+                radioButton.setChecked(true);
+            }
+            allTxRadios.add(radioButton);
+            radioButton.setOnClickListener(v -> {
+                for (RadioButton rb : allTxRadios) {
+                    rb.setChecked(rb == radioButton);
+                }
+            });
+            row.addView(radioButton);
+
+            EditText editText = new EditText(this);
+            editText.setText(placeholders[i]);
+            editText.setTypeface(Typeface.MONOSPACE);
+            LinearLayout.LayoutParams editParams =
+                    new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            row.addView(editText, editParams);
+
+            Button sendButton = new Button(this);
+            sendButton.setText("Tx" + txNumber);
+            sendButton.setOnClickListener(v -> Toast.makeText(this,
+                    "Tx not implemented yet -- needs a GFSK audio synthesizer (not built in this port)",
+                    Toast.LENGTH_LONG).show());
+            row.addView(sendButton);
+
+            container.addView(row);
+        }
+    }
+}

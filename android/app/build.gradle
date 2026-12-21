@@ -1,0 +1,49 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.wsjtz.android'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.wsjtz.android"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "0.1.0"
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    // Test fixtures (the real "K1ABC W9XYZ EN37" FT8 signal, etc.) live at
+    // the repo root's src/test/resources, shared across every module --
+    // same approach as core/build.gradle, not duplicated here.
+    sourceSets {
+        test {
+            resources.srcDirs += ['../../src/test/resources']
+        }
+    }
+}
+
+dependencies {
+    implementation "com.wsjtz:core"
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'com.google.android.material:material:1.12.0'
+    implementation 'androidx.constraintlayout:constraintlayout:2.1.4'
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+}
+
+tasks.withType(Test).configureEach {
+    useJUnitPlatform()
+}

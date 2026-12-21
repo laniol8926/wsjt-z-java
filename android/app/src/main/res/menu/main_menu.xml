@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Mirrors the real mainwindow.ui menu bar's top-level menus (File, Config,
+     View, Mode, Decode, Save, Tools, Help). Only Mode's FT8/FT4 items are
+     wired up this phase; the rest are present (same shape as the real app)
+     but inert - same "load the real shape, wire a slice" approach Phase 18
+     used for the desktop .ui file. -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/menu_file" android:title="File">
+        <menu>
+            <item android:id="@+id/menu_file_stub" android:title="@string/not_yet_implemented" android:enabled="false" />
+        </menu>
+    </item>
+    <item android:id="@+id/menu_config" android:title="Config">
+        <menu>
+            <item android:id="@+id/menu_config_stub" android:title="@string/not_yet_implemented" android:enabled="false" />
+        </menu>
+    </item>
+    <item android:id="@+id/menu_view" android:title="View">
+        <menu>
+            <item android:id="@+id/menu_view_stub" android:title="@string/not_yet_implemented" android:enabled="false" />
+        </menu>
+    </item>
+    <item android:id="@+id/menu_mode" android:title="Mode">
+        <menu>
+            <group android:id="@+id/menu_mode_group" android:checkableBehavior="single">
+                <item android:id="@+id/menu_mode_ft8" android:title="FT8" android:checked="true" />
+                <item android:id="@+id/menu_mode_ft4" android:title="FT4" />
+            </group>
+        </menu>
+    </item>
+    <item android:id="@+id/menu_decode" android:title="Decode">
+        <menu>
+            <item android:id="@+id/menu_decode_stub" android:title="@string/not_yet_implemented" android:enabled="false" />
+        </menu>
+    </item>
+    <item android:id="@+id/menu_save" android:title="Save">
+        <menu>
+            <item android:id="@+id/menu_save_stub" android:title="@string/not_yet_implemented" android:enabled="false" />
+        </menu>
+    </item>
+    <item android:id="@+id/menu_tools" android:title="Tools">
+        <menu>
+            <item android:id="@+id/menu_tools_stub" android:title="@string/not_yet_implemented" android:enabled="false" />
+        </menu>
+    </item>
+    <item android:id="@+id/menu_help" android:title="Help">
+        <menu>
+            <item android:id="@+id/menu_help_stub" android:title="@string/not_yet_implemented" android:enabled="false" />
+        </menu>
+    </item>
+</menu>

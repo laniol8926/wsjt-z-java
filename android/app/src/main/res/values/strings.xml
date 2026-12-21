@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">WSJT-Z</string>
+    <string name="band_activity_title">Band Activity</string>
+    <string name="rx_frequency_title">Rx Frequency</string>
+    <string name="decode_headings">UTC           dB            DT           Freq          Dr </string>
+    <string name="not_yet_implemented">Not yet implemented</string>
+</resources>

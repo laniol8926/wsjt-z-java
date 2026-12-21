@@ -1,6 +1,8 @@
 .gradle/
 build/
 !gradle/wrapper/gradle-wrapper.jar
+!android/gradle/wrapper/gradle-wrapper.jar
+android/local.properties
 python/.venv/
 python/.pytest_cache/
 python/**/__pycache__/

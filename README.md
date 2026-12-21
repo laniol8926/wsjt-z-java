@@ -4,7 +4,7 @@ A from-scratch Java rewrite of `wsjt-z-ai5ii` (a customized WSJT-X/WSJT-Z),
 for portability — no Qt/gfortran/FFTW/Hamlib C++ toolchain to build, just a
 JVM.
 
-**Status: Phases 1-18 complete.** The FT8 mode's LDPC(174,91)
+**Status: Phases 1-19 complete.** The FT8 mode's LDPC(174,91)
 belief-propagation decode core, the standard-message packing layer
 (`packjt77`), the full FT8 sync/demodulation/audio pipeline, FT4 (WSJT-Z's
 faster sibling mode), WSPR, JT65, MSK144, Q65, FT2, FST4, and FST4W
@@ -16,7 +16,10 @@ real cross-platform goal in earnest: a standalone Python3/PyQt5 app
 (`python/wsjtzui/`) that loads WSJT-Z's actual `mainwindow.ui` and
 does its own live audio capture and decoding, independent of zbitxd —
 the first concrete step toward a true drop-in, OS-independent WSJT-Z
-replacement. The headline milestone from phase 3 still stands: **a real audio buffer, decoded to readable
+replacement. Phase 19 extended that goal to the one platform real
+WSJT-Z has never shipped for at all: Android (`android/`), a native
+Java app reusing this project's own decode engine directly, no
+subprocess, no Python, no Qt. The headline milestone from phase 3 still stands: **a real audio buffer, decoded to readable
 text, entirely in Java** — `Ft8BatchDecoderTest` feeds in a raw sample
 buffer and gets back `"K1ABC W9XYZ EN37"`, matching what WSJT-Z's own real
 `sync8`/`ft8b` found in the identical buffer. Phase 4 repeats that
@@ -1010,6 +1013,81 @@ FT8/FT4 mode switching is loaded as-is but inert this phase — no Tx/
 PTT, rig control, QSO logging, Fox/Hound, WSPR, a Settings dialog, or
 Windows/Mac packaging yet. All explicitly deferred, not forgotten.
 
+**Phase 19 — a native Android app:**
+
+The user corrected the premise behind the cross-platform rollout mid-
+project: real WSJT-Z already ships Windows x64/x86 builds, and Linux
+just needs compiling from source — neither is an actual gap. Android
+is the one platform with no WSJT-Z port at all, and became this
+phase's actual target — reusing this project's own Java decode engine
+directly, not the Python3/Qt desktop app from Phase 18 (which stays a
+separate, Linux/Windows/Pi-only track), and not a subprocess/CLI
+shell-out like Phase 17/18's bridges, since Android can't spawn
+arbitrary native binaries the way desktop can.
+
+Before writing any Android code, the single-module Gradle build was
+split in two: a new `:core` subproject holding every decode-engine
+package (`ft8`, `ft4`, `ft2`, `jt65`, `msk144`, `q65`, `fst4`, `fst4w`,
+`wspr`, `crc`, `fft`) — confirmed beforehand via `grep -rl "java.awt\|
+javax.swing"` that none of it has any AWT/Swing dependency, so the
+move needed zero code changes, only relocating files — while
+`com.wsjtz.cli`/`com.wsjtz.app` stayed in the root project, now
+depending on `:core`. `./gradlew test` was re-run immediately after to
+confirm the split changed nothing behaviorally.
+
+The Android app itself (`android/`, a separate Gradle project with its
+own `gradlew`, pulling in `:core` via a composite build) recreates the
+real `mainwindow.ui`'s *shape* — toolbar/menu (File/Config/View/Mode/
+Decode/Save/Tools/Help), the top control row (Monitor/CQ Only/Log QSO/
+Erase/Enable Tx/Tune/Pounce/a signal meter), the Band Activity + Rx
+Frequency decode panes (stacked, not side-by-side — a phone's width
+can't show both the desktop's dense columns at once), a QSO-controls
+tab strip with Tx1-6 macro rows, and a status bar — the same "load the
+real shape, wire a slice" approach Phase 18 took with the actual `.ui`
+file, translated by hand into Android layouts/menus since there's no
+`.ui`-loading equivalent on Android.
+
+What's actually wired up: live FT8/FT4 Rx decode into Band Activity,
+mode switching via the real Mode menu, and tapping a Band Activity
+line to track that frequency's decodes into Rx Frequency (the real
+app's own double-click behavior). `SlotCaptureEngine` is the Java
+port of Phase 18's Python `LiveCaptureEngine` — same ring-buffer +
+UTC-aligned-slot-boundary-scheduler + bounded-thread-pool shape,
+adapted for `android.media.AudioRecord` — but **simpler** than the
+desktop path: no WAV file round-trip at all, since
+`Ft8BatchDecoder`/`Ft4BatchDecoder.decode(double[] samples, ...)`
+already takes the samples directly, so Android calls straight into
+`:core` in-process.
+
+Tapping a Tx1-6 "send" button honestly reports "not implemented yet"
+rather than silently doing nothing: investigating what real Tx would
+need found that `Ft8Encode` (the existing CLI verification tool) only
+derives the 79 channel *tones* for comparing against the real
+`ft8code` binary — there is no audio synthesizer (GFSK pulse shaping
+from tones to a playable waveform) anywhere in this port yet, for any
+mode. Building one is real, sizable follow-on work, not a quick
+addition, so it's flagged rather than silently skipped. QSO-automation
+(auto CQ→reply→report→RRR→73 sequencing), rig/CAT control (would need
+USB-serial, e.g. `usb-serial-for-android`), and ADIF logging don't
+exist anywhere in this port either — same honest-gap treatment.
+
+Building on this ARM64 SBC hit one real platform snag worth recording:
+Google ships no native `linux-aarch64` `aapt2` (Android's resource
+compiler) — only `linux-x86_64`. Fixed without `sudo` or modifying the
+system: extracted a minimal amd64 glibc/libgcc sysroot from the
+Debian package pool via `dpkg-deb -x` (no package-manager
+architecture registration needed) into `~/Android/aapt2-sysroot`, then
+ran the real x86_64 `aapt2` binary through this system's already-
+registered `qemu-x86_64-static` `binfmt_misc` handler with
+`QEMU_LD_PREFIX` pointed at that sysroot — transparent emulation, no
+wrapper script needed (AGP's `android.aapt2FromMavenOverride` validates
+that its target is a real ELF binary, not a shell script, so the
+`QEMU_LD_PREFIX` env var has to carry the sysroot path instead of a
+`qemu-x86_64-static -L ...` wrapper). This is set in this *user's*
+`~/.gradle/gradle.properties` (machine-specific, not committed), not
+the project's own `gradle.properties` — a plain x86_64 dev machine
+doesn't need any of this.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
@@ -1562,7 +1640,15 @@ mode's existing (BP-succeeds) decode behavior.
   QSO-controls tab strip, signal meter, both decode panes), but only
   the Band Activity pane and FT8/FT4 mode switching are actually wired
   up — Tx/PTT, rig/CAT control, QSO logging, Fox/Hound, WSPR, and a
-  Settings dialog are all still unimplemented there too.
+  Settings dialog are all still unimplemented there too. Phase 19's
+  native Android app recreates the real window's shape by hand
+  (there's no `.ui`-loading equivalent on Android) with the same
+  "Band Activity + mode switching work, everything else is a visible
+  but inert placeholder" scope, plus one more honest gap specific to
+  Android: there's no Tx audio synthesizer (GFSK pulse-shaping from
+  channel tones to a playable waveform) anywhere in this port, for any
+  mode — `Ft8Encode` only derives the tones themselves, for comparing
+  against the real `ft8code` tool.
 
 ## Building
 
@@ -1618,3 +1704,33 @@ python3 -m venv --system-site-packages .venv
 .venv/bin/pip install pytest
 .venv/bin/python -m pytest tests/
 ```
+
+### Building the Android app (`android/`)
+
+Needs the Android SDK (platform-tools, `platforms;android-34`,
+`build-tools;34.0.0` — installed via `sdkmanager`; this project's own
+copy lives at `~/Android/Sdk`, pointed to by `android/local.properties`,
+which is machine-specific and not committed) and a JDK 17 (same as the
+rest of this project).
+
+```
+./gradlew test                       # repo root -- :core must stay green
+cd android
+./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+No Android emulator is practical on an ARM64 SBC with no `/dev/kvm`
+(confirmed on this project's own dev machine) -- a real device
+connected via `adb` (USB or wireless) is the way to actually run it.
+
+**If building on an ARM64 Linux host** (not x86_64): Google ships no
+native `linux-aarch64` `aapt2`. This project's dev machine works
+around that with a `qemu-x86_64-static`-emulated `aapt2` plus a
+minimal amd64 glibc sysroot extracted from Debian's package pool with
+`dpkg-deb -x` (no root needed) -- see this README's Phase 19 write-up
+above for the exact steps. The fix is entirely in that machine's own
+`~/.gradle/gradle.properties` (`android.aapt2FromMavenOverride=...`)
+plus a `QEMU_LD_PREFIX` environment variable set before running
+`./gradlew`; nothing project-specific is needed on a normal x86_64
+dev machine, which already has a working native `aapt2`.

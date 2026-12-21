@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches widgets/mainwindow.ui's decode-heading-row gray (RGB 170,170,170),
+         confirmed in Phase 17/18's writeups of the real app's styling. -->
+    <color name="decode_heading_bg">#AAAAAA</color>
+</resources>

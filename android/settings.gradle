@@ -1,0 +1,28 @@
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+
+rootProject.name = 'wsjtz-android'
+include ':app'
+
+// Pulls in the main wsjt-z-java Gradle build (one level up) as a
+// composite build, so app/build.gradle's `implementation("com.wsjtz:core")`
+// resolves to that build's :core subproject (the decode engine, already
+// verified to have zero AWT/Swing dependencies) instead of needing a
+// published artifact.
+includeBuild('..') {
+    dependencySubstitution {
+        substitute module('com.wsjtz:core') using project(':core')
+    }
+}
