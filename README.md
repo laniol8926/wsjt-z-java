@@ -4,15 +4,19 @@ A from-scratch Java rewrite of `wsjt-z-ai5ii` (a customized WSJT-X/WSJT-Z),
 for portability — no Qt/gfortran/FFTW/Hamlib C++ toolchain to build, just a
 JVM.
 
-**Status: Phases 1-17 complete.** The FT8 mode's LDPC(174,91)
+**Status: Phases 1-18 complete.** The FT8 mode's LDPC(174,91)
 belief-propagation decode core, the standard-message packing layer
 (`packjt77`), the full FT8 sync/demodulation/audio pipeline, FT4 (WSJT-Z's
 faster sibling mode), WSPR, JT65, MSK144, Q65, FT2, FST4, and FST4W
 have all been ported and verified against the real, compiled original.
 Phase 17 took the first step beyond the decode library itself: a live
 app (`wsjtzui`) integrated with the `zbitxd` ham-radio daemon already
-running on this project's own development SBC. The headline milestone
-from phase 3 still stands: **a real audio buffer, decoded to readable
+running on this project's own development SBC. Phase 18 began the
+real cross-platform goal in earnest: a standalone Python3/PyQt5 app
+(`python/wsjtzui/`) that loads WSJT-Z's actual `mainwindow.ui` and
+does its own live audio capture and decoding, independent of zbitxd —
+the first concrete step toward a true drop-in, OS-independent WSJT-Z
+replacement. The headline milestone from phase 3 still stands: **a real audio buffer, decoded to readable
 text, entirely in Java** — `Ft8BatchDecoderTest` feeds in a raw sample
 buffer and gets back `"K1ABC W9XYZ EN37"`, matching what WSJT-Z's own real
 `sync8`/`ft8b` found in the identical buffer. Phase 4 repeats that
@@ -942,6 +946,70 @@ audio capture or rig control code.
   `jt9_bridge.py` once that live comparison builds confidence is a
   possible future phase, not this one.
 
+**Phase 18 — a standalone, cross-platform Python3/Qt app:**
+
+The user's actual end goal, stated directly: a standalone,
+OS-independent app that is a *direct replacement* for WSJT-Z, same
+look/feel/functionality — not a library, and not tied to this one
+SBC's `zbitxd`. Desktop platforms (Linux/Windows/Pi) come first, in
+Python3 + PyQt5, loading the real, unmodified `widgets/mainwindow.ui`
+for genuine visual fidelity; Android is a separate, later track
+reusing this project's existing Java engine (which already runs
+natively on Android's JVM), not part of this phase.
+
+New package `python/wsjtzui/` (separate from, and not replacing,
+Phase 17's zbitxd bridge, which stays as-is for that one machine):
+
+- `custom_widgets.py` — PyQt5's `uic.loadUi()` has no "here are your
+  custom widget classes" argument; it resolves each `<customwidget>`
+  in the `.ui` file by converting its `<header>` path to a Python
+  module name (slashes to dots, `.h` stripped but **not** `.hpp` —
+  confirmed by reading `PyQt5/uic/uiparser.py`'s `header2module`
+  directly) and importing a class of that name from it. This module
+  pre-seeds `sys.modules` with fake modules at those exact dotted
+  names (e.g. `widgets.displaytext`, `widgets.HintedSpinBox.hpp`) so
+  the real `.ui` loads with zero modification, and provides minimal
+  but real Python ports of all 7 custom classes it references:
+  `DisplayText` (the decode-log `QTextEdit` subclass — read-only,
+  no-wrap, monospace, 5000-block cap), `DoubleClickablePushButton`/
+  `DoubleClickableRadioButton` (trivial extra `doubleClicked` signal),
+  `HintedSpinBox`/`RestrictedSpinBox`/`LettersSpinBox` (behave as
+  plain spin boxes for now — their fancier stepping/letter-display
+  behavior is deferred), `SignalMeter` (a simple bar for now, pending
+  a live level source to actually drive it).
+- `decode_backend.py` — shells out to the already-built
+  `ft8decode`/`ft4decode` Java CLI tools and parses their stdout,
+  rather than reimplementing the FT8/FT4 DSP in Python. Shared by both
+  this phase's live capture and Phase 17's `slot_wav_watcher.py`
+  (refactored to call this instead of duplicating the same parsing).
+- `live_capture.py` — `LiveCaptureEngine`: captures live audio via
+  `PyAudio` (12kHz mono 16-bit directly, letting PortAudio handle any
+  device-side rate conversion — WSJT-Z's own real capture is more
+  involved, capturing at 48kHz and decimating 4:1 with a Fortran FIR;
+  confirmed by reading `Audio/soundin.cpp`/`Detector.cpp`, and a
+  deliberately simplified for this phase). A scheduler thread computes
+  the next UTC-aligned slot boundary (15s FT8 / 7.5s FT4 — WSJT-Z's
+  real decode trigger is sample-count-driven and fires slightly before
+  the nominal boundary, per `mainwindow.cpp`'s `fixStop()`; this
+  simpler wall-clock version is an acceptable deviation for this
+  phase), snapshots that period's samples from a ring buffer, and
+  decodes each one on a bounded thread pool exactly like Phase 17's
+  `SlotWavWatcher`.
+- `main_window.py` — loads the real `mainwindow.ui`, finds
+  `decodedTextBrowser` (Band Activity), and formats/appends decodes
+  with the same column layout already established in Phase 17's
+  `BandActivityPanel.java`; wires the real `actionFT8`/`actionFT4`
+  Mode-menu actions to switch `LiveCaptureEngine`'s active mode.
+- `__main__.py` — entry point (`python3 -m wsjtzui`); marshals decodes
+  from `LiveCaptureEngine`'s background thread onto the Qt GUI thread
+  via a `QObject` signal (Qt's own queued-connection mechanism, not
+  manual locking).
+
+Everything in the real window other than the Band Activity pane and
+FT8/FT4 mode switching is loaded as-is but inert this phase — no Tx/
+PTT, rig control, QSO logging, Fox/Hound, WSPR, a Settings dialog, or
+Windows/Mac packaging yet. All explicitly deferred, not forgotten.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
@@ -1488,8 +1556,13 @@ mode's existing (BP-succeeds) decode behavior.
   ported.
 - Every other mode, rig control, the logbook, QSO automation/macros,
   and everything else in the original ~350k-line codebase. Phase 17's
-  `wsjtzui` recreates one pane of the real GUI (Band Activity, as a
-  live decode viewer) — not the window around it.
+  Java `wsjtzui` recreates one pane of the real GUI (Band Activity, as
+  a live decode viewer) — not the window around it. Phase 18's Python3/
+  PyQt5 `wsjtzui` loads the real window in full (menus, Tx-macro row,
+  QSO-controls tab strip, signal meter, both decode panes), but only
+  the Band Activity pane and FT8/FT4 mode switching are actually wired
+  up — Tx/PTT, rig/CAT control, QSO logging, Fox/Hound, WSPR, and a
+  Settings dialog are all still unimplemented there too.
 
 ## Building
 
@@ -1519,3 +1592,29 @@ as a systemd unit, see `systemd/java-bridge.service` (not installed by
 this project — requires root; `sudo cp systemd/java-bridge.service
 /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl
 enable --now java-bridge.service`).
+
+### Running the standalone app (`python/wsjtzui`)
+
+Needs `./gradlew installDist` run at least once first (the standalone
+app shells out to the `ft8decode`/`ft4decode` CLIs it produces), plus
+Python 3 with the packages in `python/requirements.txt` (`PyQt5`,
+`PyAudio`, `numpy` — install via your system package manager, e.g.
+`apt install python3-pyqt5 python3-pyaudio python3-numpy` on Debian/
+Ubuntu, since `pip install` is blocked on an externally-managed Python
+install; a venv created with `--system-site-packages` works too, and
+is what this project's own `python/tests` were verified with):
+
+```
+./gradlew installDist
+cd python
+python3 -m wsjtzui
+```
+
+Tests (`pytest`, also externally-managed-Python-safe via a venv):
+
+```
+cd python
+python3 -m venv --system-site-packages .venv
+.venv/bin/pip install pytest
+.venv/bin/python -m pytest tests/
+```
