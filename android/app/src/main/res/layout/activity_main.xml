@@ -99,11 +99,18 @@
 
     <!-- decodes_splitter equivalent: Band Activity above Rx Frequency,
          stacked (not side-by-side like the desktop) since a phone's width
-         can't show both decode panes' full column layout at once. -->
+         can't show both decode panes' full column layout at once. Weight
+         5 (vs. the Tx-macro area's weight 1 below): decodes are the
+         focus and always keep 5/6 of the leftover space in BOTH
+         orientations - a fixed dp split doesn't work here, since a fixed
+         height that's modest in tall portrait becomes disproportionately
+         large in landscape's much shorter total height. Tx1-6 is
+         informational, so it gets the remaining 1/6 and scrolls
+         internally for whatever doesn't fit in that share. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_weight="5"
         android:orientation="vertical">
 
         <TextView
@@ -180,24 +187,35 @@
             android:text="Filtering" />
     </com.google.android.material.tabs.TabLayout>
 
-    <LinearLayout
-        android:id="@+id/qsoStandardPage"
+    <ScrollView
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="4dp">
-        <!-- Tx1..Tx6 rows filled in by MainActivity.buildTxMacroRows():
-             a static layout here would repeat the same 3-widget row 6
-             times with nothing but an index differing. -->
-    </LinearLayout>
+        android:layout_height="0dp"
+        android:layout_weight="1">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
 
-    <TextView
-        android:id="@+id/qsoOtherPage"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:padding="8dp"
-        android:text="@string/not_yet_implemented"
-        android:visibility="gone" />
+            <LinearLayout
+                android:id="@+id/qsoStandardPage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="4dp">
+                <!-- Tx1..Tx6 rows filled in by MainActivity.buildTxMacroRows():
+                     a static layout here would repeat the same 3-widget row 6
+                     times with nothing but an index differing. -->
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/qsoOtherPage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:padding="8dp"
+                android:text="@string/not_yet_implemented"
+                android:visibility="gone" />
+        </LinearLayout>
+    </ScrollView>
 
     <TextView
         android:id="@+id/statusBarText"
