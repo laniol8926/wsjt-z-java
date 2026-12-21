@@ -15,9 +15,32 @@
             <item android:id="@+id/menu_config_settings" android:title="Settings..." />
         </menu>
     </item>
+    <!-- Mirrors the real mainwindow.ui's menuView exactly (widgets/mainwindow.ui).
+         Color highlighting scheme/SWL Mode/Dark mode are real; the rest depend on
+         systems this port doesn't have (a waterfall/spectrum display, astronomical
+         data, QSY automation, contest/fox logs, PSK Reporter, a logbook) and are
+         shown disabled, same as every other menu in this app. -->
     <item android:id="@+id/menu_view" android:title="View">
         <menu>
-            <item android:id="@+id/menu_view_stub" android:title="@string/not_yet_implemented" android:enabled="false" />
+            <item android:id="@+id/menu_view_waterfall" android:title="Waterfall" android:enabled="false" />
+            <item android:id="@+id/menu_view_astronomical" android:title="Astronomical data" android:enabled="false" android:checkable="true" />
+            <item android:id="@+id/menu_view_msg_averaging" android:title="Message averaging" android:enabled="false" />
+            <item android:id="@+id/menu_view_qsy_creator" android:title="QSY Message Creator" android:enabled="false" />
+            <item android:id="@+id/menu_view_qsy_monitor" android:title="QSY Monitor" android:enabled="false" />
+            <item android:id="@+id/menu_view_qsy_popups" android:title="Enable QSY Popups" android:enabled="false" android:checkable="true" />
+            <item android:id="@+id/menu_view_echo_graph" android:title="Echo Graph" android:enabled="false" />
+            <item android:id="@+id/menu_view_fast_graph" android:title="Fast Graph" android:enabled="false" />
+            <item android:id="@+id/menu_view_contest_log" android:title="Contest log" android:enabled="false" />
+            <item android:id="@+id/menu_view_fox_log" android:title="Fox log" android:enabled="false" android:checkable="true" />
+            <item android:id="@+id/menu_view_colors" android:title="Color highlighting scheme..." />
+            <item android:id="@+id/menu_view_swl_mode" android:title="SWL Mode" android:checkable="true" />
+            <item android:id="@+id/menu_view_dock_windows" android:title="Dock Windows" android:enabled="false" android:checkable="true" />
+            <item android:id="@+id/menu_view_call_info" android:title="Call info" android:enabled="false" android:checkable="true" />
+            <item android:id="@+id/menu_view_dark_mode" android:title="Dark mode" android:checkable="true" />
+            <item android:id="@+id/menu_view_raw_view" android:title="Raw View" android:enabled="false" android:checkable="true" />
+            <item android:id="@+id/menu_view_psk_reporter" android:title="PSK Reporter" android:enabled="false" />
+            <item android:id="@+id/menu_view_sees_me" android:title="Sees me" android:enabled="false" android:checkable="true" />
+            <item android:id="@+id/menu_view_new_stations_only" android:title="New stations only" android:enabled="false" android:checkable="true" />
         </menu>
     </item>
     <item android:id="@+id/menu_mode" android:title="Mode">

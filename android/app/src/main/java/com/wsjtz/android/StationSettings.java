@@ -3,6 +3,8 @@ package com.wsjtz.android;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import androidx.appcompat.app.AppCompatDelegate;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -27,6 +29,9 @@ final class StationSettings {
     private static final String KEY_DECODED_TEXT_SIZE_SP = "decoded_text_size_sp";
     private static final String KEY_FREE_TEXT_MACROS = "free_text_macros";
     private static final String KEY_IGNORE_LIST = "ignore_list";
+    private static final String KEY_SHOW_MENUS = "show_menus";
+    private static final String KEY_SWL_MODE = "swl_mode";
+    private static final String KEY_DARK_MODE = "dark_mode";
 
     private StationSettings() {}
 
@@ -98,6 +103,38 @@ final class StationSettings {
 
     static void setIgnoreList(Context context, List<String> calls) {
         prefs(context).edit().putString(KEY_IGNORE_LIST, joinLines(calls)).apply();
+    }
+
+    /** View menu's "Menus" toggle -- matches the real app's own persisted default (checked). */
+    static boolean showMenus(Context context) {
+        return prefs(context).getBoolean(KEY_SHOW_MENUS, true);
+    }
+
+    static void setShowMenus(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_SHOW_MENUS, value).apply();
+    }
+
+    /** View menu's "SWL Mode" toggle -- hides Tx-related controls (this port is Rx-only anyway). */
+    static boolean swlMode(Context context) {
+        return prefs(context).getBoolean(KEY_SWL_MODE, false);
+    }
+
+    static void setSwlMode(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_SWL_MODE, value).apply();
+    }
+
+    static boolean darkMode(Context context) {
+        return prefs(context).getBoolean(KEY_DARK_MODE, false);
+    }
+
+    static void setDarkMode(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_DARK_MODE, value).apply();
+    }
+
+    /** Call before super.onCreate() in every Activity so the stored theme applies without a flash of the other one. */
+    static void applyDarkMode(Context context) {
+        AppCompatDelegate.setDefaultNightMode(
+                darkMode(context) ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
     }
 
     private static List<String> splitLines(String stored) {

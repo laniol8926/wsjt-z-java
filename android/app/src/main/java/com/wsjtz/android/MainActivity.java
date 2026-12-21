@@ -14,6 +14,7 @@ import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
@@ -23,6 +24,7 @@ import android.widget.ToggleButton;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
@@ -62,6 +64,20 @@ public final class MainActivity extends AppCompatActivity {
     private TextView rxFrequencyText;
     private TextView statusBarText;
     private ToggleButton btnMonitor;
+    private MaterialToolbar toolbar;
+
+    // Grouped for View > Mini (on_cbMini_toggled in the real mainwindow.cpp).
+    private View pwrRow;
+    private TabLayout qsoTabs;
+    private View qsoControlsScroll;
+    private Button btnLogQso;
+    private Button btnDecode;
+
+    // Grouped for View > SWL Mode -- Tx-related controls (this port is Rx-only anyway).
+    private ToggleButton btnEnableTx;
+    private Button btnHaltTx;
+    private Button btnTune;
+    private ToggleButton btnPounce;
 
     private SlotCaptureEngine engine;
     private final List<SlotDecode> bandActivityDecodes = new ArrayList<>();
@@ -70,16 +86,25 @@ public final class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        StationSettings.applyDarkMode(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        MaterialToolbar toolbar = findViewById(R.id.toolbar);
+        toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
 
         bandActivityText = findViewById(R.id.bandActivityText);
         rxFrequencyText = findViewById(R.id.rxFrequencyText);
         statusBarText = findViewById(R.id.statusBarText);
         btnMonitor = findViewById(R.id.btnMonitor);
+        pwrRow = findViewById(R.id.pwrRow);
+        qsoControlsScroll = findViewById(R.id.qsoControlsScroll);
+        btnLogQso = findViewById(R.id.btnLogQso);
+        btnDecode = findViewById(R.id.btnDecode);
+        btnEnableTx = findViewById(R.id.btnEnableTx);
+        btnHaltTx = findViewById(R.id.btnHaltTx);
+        btnTune = findViewById(R.id.btnTune);
+        btnPounce = findViewById(R.id.btnPounce);
 
         findViewById(R.id.btnErase).setOnClickListener(v -> {
             bandActivityDecodes.clear();
@@ -98,8 +123,47 @@ public final class MainActivity extends AppCompatActivity {
         setUpBandActivityTapToTrack();
         setUpQsoTabs();
         buildTxMacroRows();
+        setUpMenusAndMiniCheckboxes();
+        applySwlMode(StationSettings.swlMode(this));
 
         engine = new SlotCaptureEngine(this::onDecode, currentMode);
+    }
+
+    /** View > Menus and View > Mini also live here as always-reachable bottom checkboxes, mirroring cbMenus/cbMini in the real mainwindow.ui -- toggling Menus can hide the toolbar these live under the overflow of. */
+    private void setUpMenusAndMiniCheckboxes() {
+        CheckBox cbMenus = findViewById(R.id.cbMenus);
+        CheckBox cbMini = findViewById(R.id.cbMini);
+
+        boolean showMenus = StationSettings.showMenus(this);
+        cbMenus.setChecked(showMenus);
+        toolbar.setVisibility(showMenus ? View.VISIBLE : View.GONE);
+        cbMenus.setOnCheckedChangeListener((button, checked) -> {
+            StationSettings.setShowMenus(this, checked);
+            toolbar.setVisibility(checked ? View.VISIBLE : View.GONE);
+        });
+
+        // Mini isn't persisted in the real app either -- it always starts unchecked.
+        cbMini.setOnCheckedChangeListener((button, checked) -> applyMiniMode(checked));
+    }
+
+    /** View > Mini: matches on_cbMini_toggled() in the real mainwindow.cpp. */
+    private void applyMiniMode(boolean mini) {
+        int visibility = mini ? View.GONE : View.VISIBLE;
+        pwrRow.setVisibility(visibility);
+        qsoTabs.setVisibility(visibility);
+        qsoControlsScroll.setVisibility(visibility);
+        btnLogQso.setVisibility(visibility);
+        btnMonitor.setVisibility(visibility);
+        btnDecode.setVisibility(visibility);
+    }
+
+    /** View > SWL Mode: this port is Rx-only already, so this just hides the (inert) Tx-related controls. */
+    private void applySwlMode(boolean swl) {
+        int visibility = swl ? View.GONE : View.VISIBLE;
+        btnEnableTx.setVisibility(visibility);
+        btnHaltTx.setVisibility(visibility);
+        btnTune.setVisibility(visibility);
+        btnPounce.setVisibility(visibility);
     }
 
     @Override
@@ -226,6 +290,13 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    public boolean onPrepareOptionsMenu(Menu menu) {
+        menu.findItem(R.id.menu_view_swl_mode).setChecked(StationSettings.swlMode(this));
+        menu.findItem(R.id.menu_view_dark_mode).setChecked(StationSettings.darkMode(this));
+        return super.onPrepareOptionsMenu(menu);
+    }
+
+    @Override
     public boolean onOptionsItemSelected(MenuItem item) {
         int id = item.getItemId();
         if (id == R.id.menu_mode_ft8 || id == R.id.menu_mode_ft4) {
@@ -239,6 +310,31 @@ public final class MainActivity extends AppCompatActivity {
         }
         if (id == R.id.menu_config_settings) {
             startActivity(new Intent(this, SettingsActivity.class));
+            return true;
+        }
+        if (id == R.id.menu_view_colors) {
+            Intent intent = new Intent(this, SettingsActivity.class);
+            intent.putExtra(SettingsActivity.EXTRA_OPEN_TAB, SettingsActivity.TAB_COLORS);
+            startActivity(intent);
+            return true;
+        }
+        if (id == R.id.menu_view_swl_mode) {
+            boolean enabled = !item.isChecked();
+            item.setChecked(enabled);
+            StationSettings.setSwlMode(this, enabled);
+            applySwlMode(enabled);
+            return true;
+        }
+        if (id == R.id.menu_view_dark_mode) {
+            boolean enabled = !item.isChecked();
+            item.setChecked(enabled);
+            StationSettings.setDarkMode(this, enabled);
+            if (btnMonitor.isChecked()) {
+                btnMonitor.setChecked(false); // stops monitoring cleanly before this Activity is torn down below
+            }
+            AppCompatDelegate.setDefaultNightMode(
+                    enabled ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
+            recreate();
             return true;
         }
         return super.onOptionsItemSelected(item);
@@ -281,10 +377,10 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void setUpQsoTabs() {
-        TabLayout tabs = findViewById(R.id.qsoTabs);
+        qsoTabs = findViewById(R.id.qsoTabs);
         View standardPage = findViewById(R.id.qsoStandardPage);
         TextView otherPage = findViewById(R.id.qsoOtherPage);
-        tabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
+        qsoTabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override
             public void onTabSelected(TabLayout.Tab tab) {
                 boolean isStandard = tab.getPosition() == 0;

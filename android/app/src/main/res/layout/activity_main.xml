@@ -12,91 +12,6 @@
         android:background="?attr/colorPrimary"
         app:title="@string/app_name" />
 
-    <!-- Top control row - mirrors the real app's row of mode/Rx buttons
-         (CQ only, Log QSO, Stop, Monitor, Erase, Clear Avg, Best S+P,
-         Decode, Enable Tx, Halt Tx, Tune, Pounce). Only "Monitor" is wired
-         up this phase; the rest are present but inert, same approach as
-         the menu above. -->
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:scrollbars="none">
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:padding="4dp">
-
-            <ToggleButton
-                android:id="@+id/btnMonitor"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textOn="Monitor: ON"
-                android:textOff="Monitor: OFF" />
-
-            <ToggleButton
-                android:id="@+id/btnCqOnly"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textOn="CQ Only"
-                android:textOff="CQ Only"
-                android:enabled="false" />
-
-            <Button
-                android:id="@+id/btnLogQso"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Log QSO"
-                android:enabled="false" />
-
-            <Button
-                android:id="@+id/btnErase"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Erase" />
-
-            <Button
-                android:id="@+id/btnClearAvg"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Clear Avg"
-                android:enabled="false" />
-
-            <ToggleButton
-                android:id="@+id/btnEnableTx"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textOn="Tx Enabled"
-                android:textOff="Enable Tx"
-                android:enabled="false" />
-
-            <Button
-                android:id="@+id/btnTune"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Tune"
-                android:enabled="false" />
-
-            <ToggleButton
-                android:id="@+id/btnPounce"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:textOn="Pounce"
-                android:textOff="Pounce"
-                android:enabled="false" />
-
-            <ProgressBar
-                android:id="@+id/signalMeter"
-                style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="120dp"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center_vertical"
-                android:layout_marginStart="8dp"
-                android:max="100"
-                android:progress="0" />
-        </LinearLayout>
-    </HorizontalScrollView>
-
     <!-- decodes_splitter equivalent: Band Activity above Rx Frequency,
          stacked (not side-by-side like the desktop) since a phone's width
          can't show both decode panes' full column layout at once. Weight
@@ -166,6 +81,32 @@
         </ScrollView>
     </LinearLayout>
 
+    <!-- Pwr meter (real app: signal_meter_widget, a vertical slider next to
+         the QSO controls grid). Hidden together with the QSO controls group
+         below under View - Mini, same grouping as on_cbMini_toggled(). -->
+    <LinearLayout
+        android:id="@+id/pwrRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
+        android:gravity="center_vertical">
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Pwr" />
+        <ProgressBar
+            android:id="@+id/signalMeter"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:max="100"
+            android:progress="0" />
+    </LinearLayout>
+
     <!-- QSO-controls tab strip equivalent (real app: Standard / Fox-Hound /
          Filtering / Prefixes / ... tabs holding the Tx1-6 macro rows). Only
          "Standard" has real content this phase. -->
@@ -188,6 +129,7 @@
     </com.google.android.material.tabs.TabLayout>
 
     <ScrollView
+        android:id="@+id/qsoControlsScroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
@@ -216,6 +158,109 @@
                 android:visibility="gone" />
         </LinearLayout>
     </ScrollView>
+
+    <!-- Bottom control row - mirrors the real app's own bottom button row
+         (CQ only, Log QSO, Stop, Monitor, Erase, Decode, Enable Tx, Halt Tx,
+         Tune, Pounce, Menus, Mini), placed just above the status bar like
+         the desktop window rather than under the toolbar. Only Monitor/
+         Erase/Menus/Mini are wired up; the rest are present but inert, same
+         "load the real shape, wire a slice" approach used everywhere else. -->
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:scrollbars="none">
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:padding="4dp">
+
+            <ToggleButton
+                android:id="@+id/btnCqOnly"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textOn="CQ Only"
+                android:textOff="CQ Only"
+                android:enabled="false" />
+
+            <Button
+                android:id="@+id/btnLogQso"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Log QSO"
+                android:enabled="false" />
+
+            <Button
+                android:id="@+id/btnStop"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Stop"
+                android:enabled="false" />
+
+            <ToggleButton
+                android:id="@+id/btnMonitor"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textOn="Monitor: ON"
+                android:textOff="Monitor: OFF" />
+
+            <Button
+                android:id="@+id/btnErase"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Erase" />
+
+            <Button
+                android:id="@+id/btnDecode"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Decode"
+                android:enabled="false" />
+
+            <ToggleButton
+                android:id="@+id/btnEnableTx"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textOn="Tx Enabled"
+                android:textOff="Enable Tx"
+                android:enabled="false" />
+
+            <Button
+                android:id="@+id/btnHaltTx"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Halt Tx"
+                android:enabled="false" />
+
+            <Button
+                android:id="@+id/btnTune"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Tune"
+                android:enabled="false" />
+
+            <ToggleButton
+                android:id="@+id/btnPounce"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textOn="Pounce"
+                android:textOff="Pounce"
+                android:enabled="false" />
+
+            <CheckBox
+                android:id="@+id/cbMenus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="Menus" />
+
+            <CheckBox
+                android:id="@+id/cbMini"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Mini" />
+        </LinearLayout>
+    </HorizontalScrollView>
 
     <TextView
         android:id="@+id/statusBarText"

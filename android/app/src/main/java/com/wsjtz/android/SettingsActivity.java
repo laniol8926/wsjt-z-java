@@ -43,11 +43,16 @@ import java.util.Map;
  * immediately via StationSettings -- there is no separate batched Save.
  */
 public final class SettingsActivity extends AppCompatActivity {
+    /** Passed from MainActivity's View > "Color highlighting scheme..." to land directly on the Colors tab. */
+    static final String EXTRA_OPEN_TAB = "open_tab";
+    static final int TAB_COLORS = 6;
+
     private final Map<Integer, AudioDeviceInfo> deviceByButtonId = new HashMap<>();
     private RadioGroup audioDeviceGroup;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        StationSettings.applyDarkMode(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_settings);
         if (getSupportActionBar() != null) {
@@ -98,6 +103,14 @@ public final class SettingsActivity extends AppCompatActivity {
             @Override
             public void onTabReselected(TabLayout.Tab tab) {}
         });
+
+        int openTab = getIntent().getIntExtra(EXTRA_OPEN_TAB, 0);
+        if (openTab > 0 && openTab < tabTitles.length) {
+            TabLayout.Tab tab = tabs.getTabAt(openTab);
+            if (tab != null) {
+                tab.select();
+            }
+        }
     }
 
     @Override
