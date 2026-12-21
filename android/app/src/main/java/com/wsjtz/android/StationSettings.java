@@ -3,20 +3,30 @@ package com.wsjtz.android;
 import android.content.Context;
 import android.content.SharedPreferences;
 
-import java.util.Locale;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * Persisted station config: My Call / My Grid (substituted into the Tx
- * macro templates in MainActivity) and which connected audio input
- * device to capture from, set from SettingsActivity.
+ * Persisted station config, set from SettingsActivity: My Call / My Grid
+ * (substituted into MainActivity's Tx macro templates), which connected
+ * audio input device to capture from, Band Activity display formatting,
+ * free-text Tx macros, and an ignore list of callsigns to filter out of
+ * Band Activity. Every setter here persists immediately -- there is no
+ * separate "Save" step to batch.
  */
 final class StationSettings {
     static final int NO_DEVICE_ID = -1;
+    static final int DEFAULT_DECODED_TEXT_SIZE_SP = 11;
 
     private static final String PREFS_NAME = "wsjtz_settings";
     private static final String KEY_MY_CALL = "my_call";
     private static final String KEY_MY_GRID = "my_grid";
     private static final String KEY_AUDIO_DEVICE_ID = "audio_device_id";
+    private static final String KEY_BLANK_LINE_BETWEEN_PERIODS = "blank_line_between_periods";
+    private static final String KEY_START_NEW_PERIOD_AT_TOP = "start_new_period_at_top";
+    private static final String KEY_DECODED_TEXT_SIZE_SP = "decoded_text_size_sp";
+    private static final String KEY_FREE_TEXT_MACROS = "free_text_macros";
+    private static final String KEY_IGNORE_LIST = "ignore_list";
 
     private StationSettings() {}
 
@@ -28,19 +38,82 @@ final class StationSettings {
         return prefs(context).getString(KEY_MY_CALL, "");
     }
 
+    static void setMyCall(Context context, String call) {
+        prefs(context).edit().putString(KEY_MY_CALL, call.trim()).apply();
+    }
+
     static String myGrid(Context context) {
         return prefs(context).getString(KEY_MY_GRID, "");
+    }
+
+    static void setMyGrid(Context context, String grid) {
+        prefs(context).edit().putString(KEY_MY_GRID, grid.trim()).apply();
     }
 
     static int preferredAudioDeviceId(Context context) {
         return prefs(context).getInt(KEY_AUDIO_DEVICE_ID, NO_DEVICE_ID);
     }
 
-    static void save(Context context, String myCall, String myGrid, int audioDeviceId) {
-        prefs(context).edit()
-                .putString(KEY_MY_CALL, myCall.trim().toUpperCase(Locale.US))
-                .putString(KEY_MY_GRID, myGrid.trim().toUpperCase(Locale.US))
-                .putInt(KEY_AUDIO_DEVICE_ID, audioDeviceId)
-                .apply();
+    static void setPreferredAudioDeviceId(Context context, int deviceId) {
+        prefs(context).edit().putInt(KEY_AUDIO_DEVICE_ID, deviceId).apply();
+    }
+
+    /** Matches the real app's default (checked). */
+    static boolean blankLineBetweenPeriods(Context context) {
+        return prefs(context).getBoolean(KEY_BLANK_LINE_BETWEEN_PERIODS, true);
+    }
+
+    static void setBlankLineBetweenPeriods(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_BLANK_LINE_BETWEEN_PERIODS, value).apply();
+    }
+
+    /** Matches the real app's default (unchecked -- oldest first, newest at the bottom). */
+    static boolean startNewPeriodAtTop(Context context) {
+        return prefs(context).getBoolean(KEY_START_NEW_PERIOD_AT_TOP, false);
+    }
+
+    static void setStartNewPeriodAtTop(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_START_NEW_PERIOD_AT_TOP, value).apply();
+    }
+
+    static int decodedTextSizeSp(Context context) {
+        return prefs(context).getInt(KEY_DECODED_TEXT_SIZE_SP, DEFAULT_DECODED_TEXT_SIZE_SP);
+    }
+
+    static void setDecodedTextSizeSp(Context context, int sizeSp) {
+        prefs(context).edit().putInt(KEY_DECODED_TEXT_SIZE_SP, sizeSp).apply();
+    }
+
+    static List<String> freeTextMacros(Context context) {
+        return splitLines(prefs(context).getString(KEY_FREE_TEXT_MACROS, ""));
+    }
+
+    static void setFreeTextMacros(Context context, List<String> macros) {
+        prefs(context).edit().putString(KEY_FREE_TEXT_MACROS, joinLines(macros)).apply();
+    }
+
+    static List<String> ignoreList(Context context) {
+        return splitLines(prefs(context).getString(KEY_IGNORE_LIST, ""));
+    }
+
+    static void setIgnoreList(Context context, List<String> calls) {
+        prefs(context).edit().putString(KEY_IGNORE_LIST, joinLines(calls)).apply();
+    }
+
+    private static List<String> splitLines(String stored) {
+        List<String> lines = new ArrayList<>();
+        if (stored.isEmpty()) {
+            return lines;
+        }
+        for (String line : stored.split("\n")) {
+            if (!line.isEmpty()) {
+                lines.add(line);
+            }
+        }
+        return lines;
+    }
+
+    private static String joinLines(List<String> lines) {
+        return String.join("\n", lines);
     }
 }

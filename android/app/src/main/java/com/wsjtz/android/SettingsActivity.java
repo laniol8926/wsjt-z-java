@@ -1,34 +1,50 @@
 package com.wsjtz.android;
 
 import android.content.Context;
+import android.graphics.Typeface;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Bundle;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.view.LayoutInflater;
 import android.view.MenuItem;
 import android.view.View;
+import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
-import android.widget.Toast;
+import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
 
+import com.google.android.material.tabs.TabLayout;
+
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
- * Config screen: My Call / My Grid (substituted into MainActivity's Tx
- * macro templates) and which connected audio input device to capture
- * from -- useful once more than one input (e.g. a radio's USB sound
- * interface, alongside the phone's own mic) is available. This is a
- * device picker, not a rig/CAT control picker -- that doesn't exist
- * anywhere in this port yet.
+ * Config screen mirroring the real Settings dialog's full tab shape
+ * (General, Radio, Audio, Tx Macros, Reporting, Frequencies, Colors,
+ * Advanced, WSJT-Z) -- same "load the real shape, wire a slice"
+ * approach used throughout this port. Only the controls that map to
+ * something this app can actually do yet are real (My Call/My Grid,
+ * audio input device, Band Activity display formatting, Tx free-text
+ * macros, an ignore list); everything that depends on a system not
+ * built in this port yet (rig/CAT control, PSK Reporter/UDP/ADIF
+ * logging, a frequency-calibration/working-frequencies database,
+ * decode-highlight colors, QRZ.com lookup) is shown disabled, same as
+ * the main window's own menu stubs. Every real control persists
+ * immediately via StationSettings -- there is no separate batched Save.
  */
 public final class SettingsActivity extends AppCompatActivity {
-    private EditText myCallInput;
-    private EditText myGridInput;
-    private RadioGroup audioDeviceGroup;
     private final Map<Integer, AudioDeviceInfo> deviceByButtonId = new HashMap<>();
+    private RadioGroup audioDeviceGroup;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -38,17 +54,50 @@ public final class SettingsActivity extends AppCompatActivity {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         }
 
-        myCallInput = findViewById(R.id.myCallInput);
-        myGridInput = findViewById(R.id.myGridInput);
-        audioDeviceGroup = findViewById(R.id.audioDeviceGroup);
+        TabLayout tabs = findViewById(R.id.settingsTabs);
+        FrameLayout content = findViewById(R.id.settingsTabContent);
+        findViewById(R.id.doneButton).setOnClickListener(v -> finish());
 
-        myCallInput.setText(StationSettings.myCall(this));
-        myGridInput.setText(StationSettings.myGrid(this));
+        String[] tabTitles = {
+            "General", "Radio", "Audio", "Tx Macros", "Reporting",
+            "Frequencies", "Colors", "Advanced", "WSJT-Z"
+        };
+        Runnable[] pageBuilders = {
+            () -> buildGeneralPage(newPage(content)),
+            () -> buildRadioPage(newPage(content)),
+            () -> buildAudioPage(newPage(content)),
+            () -> buildTxMacrosPage(newPage(content)),
+            () -> buildReportingPage(newPage(content)),
+            () -> buildFrequenciesPage(newPage(content)),
+            () -> buildColorsPage(newPage(content)),
+            () -> buildAdvancedPage(newPage(content)),
+            () -> buildWsjtzPage(newPage(content)),
+        };
 
-        findViewById(R.id.refreshDevicesButton).setOnClickListener(v -> populateAudioDevices());
-        findViewById(R.id.saveButton).setOnClickListener(v -> save());
+        List<View> pageRoots = new ArrayList<>();
+        for (int i = 0; i < tabTitles.length; i++) {
+            tabs.addTab(tabs.newTab().setText(tabTitles[i]));
+            int before = content.getChildCount();
+            pageBuilders[i].run();
+            View pageRoot = content.getChildAt(before);
+            pageRoot.setVisibility(i == 0 ? View.VISIBLE : View.GONE);
+            pageRoots.add(pageRoot);
+        }
 
-        populateAudioDevices();
+        tabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
+            @Override
+            public void onTabSelected(TabLayout.Tab tab) {
+                for (int i = 0; i < pageRoots.size(); i++) {
+                    pageRoots.get(i).setVisibility(i == tab.getPosition() ? View.VISIBLE : View.GONE);
+                }
+            }
+
+            @Override
+            public void onTabUnselected(TabLayout.Tab tab) {}
+
+            @Override
+            public void onTabReselected(TabLayout.Tab tab) {}
+        });
     }
 
     @Override
@@ -58,6 +107,117 @@ public final class SettingsActivity extends AppCompatActivity {
             return true;
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    /** Inflates a fresh scrollable page into the tab content container and returns its content LinearLayout. */
+    private LinearLayout newPage(FrameLayout container) {
+        View root = LayoutInflater.from(this).inflate(R.layout.tab_settings_page, container, false);
+        container.addView(root);
+        return root.findViewById(R.id.tabPageContent);
+    }
+
+    // ---- General ----------------------------------------------------
+
+    private void buildGeneralPage(LinearLayout page) {
+        addHeader(page, "Station Details");
+        addEditText(page, "My Call (e.g. K1ABC)", StationSettings.myCall(this),
+                text -> StationSettings.setMyCall(this, text));
+        addEditText(page, "My Grid (e.g. EN37)", StationSettings.myGrid(this),
+                text -> StationSettings.setMyGrid(this, text));
+        addDisabledCheckbox(page, "AutoGrid");
+        addDisabledRow(page, "IARU Region: All");
+        addDisabledRow(page, "Message generation for type 2 compound callsign holders: Full call in Tx3");
+
+        addHeader(page, "Display");
+        addNote(page, "These two affect Band Activity's real layout; the rest below need systems this port doesn't have yet (a logbook, DXCC/country lookup, a Tx path).");
+        addCheckbox(page, "Blank line between decoding periods", StationSettings.blankLineBetweenPeriods(this),
+                checked -> StationSettings.setBlankLineBetweenPeriods(this, checked));
+        addCheckbox(page, "Start new period decodes at top", StationSettings.startNewPeriodAtTop(this),
+                checked -> StationSettings.setStartNewPeriodAtTop(this, checked));
+        addIntEditText(page, "Decoded text size (sp)", StationSettings.decodedTextSizeSp(this),
+                size -> StationSettings.setDecodedTextSizeSp(this, size));
+        addDisabledRow(page, "Font...");
+        addDisabledCheckbox(page, "Display distance in miles");
+        addDisabledCheckbox(page, "Tx messages to Rx frequency window");
+        addDisabledCheckbox(page, "Show DXCC, grid, and worked-before status");
+        addDisabledCheckbox(page, "Show principal prefix instead of country name");
+        addDisabledCheckbox(page, "Highlight DX Call in message");
+        addDisabledCheckbox(page, "Highlight DX Grid in message");
+
+        addHeader(page, "Behavior");
+        for (String label : new String[] {
+            "Monitor off at startup", "Monitor returns to last used frequency",
+            "Double-click on call sets Tx enable", "Disable Tx after sending 73",
+            "Calling CQ forces Call 1st", "Alternate F1-F6 bindings", "CW ID after 73",
+            "Enable VHF and submode features", "Allow Tx frequency changes while transmitting",
+            "Single decode", "Decode after EME delay"
+        }) {
+            addDisabledCheckbox(page, label);
+        }
+        addDisabledRow(page, "Tx watchdog: 3 minutes");
+        addDisabledRow(page, "Periodic CW ID Interval: 0");
+    }
+
+    // ---- Radio --------------------------------------------------------
+
+    private void buildRadioPage(LinearLayout page) {
+        addNote(page, "Rig/CAT control doesn't exist anywhere in this port yet -- this tab shows the real dialog's shape only.");
+        addDisabledRow(page, "Rig: None");
+        addDisabledRow(page, "Poll Interval: 8 s");
+
+        addHeader(page, "CAT Control");
+        addDisabledRow(page, "Serial Port");
+        addDisabledRow(page, "Baud Rate");
+        addDisabledRow(page, "Data Bits: Default / Seven / Eight");
+        addDisabledRow(page, "Stop Bits: Default / One / Two");
+        addDisabledRow(page, "Handshake: Default / XON-XOFF / None / Hardware");
+        addDisabledRow(page, "Force Control Lines: DTR / RTS");
+
+        addHeader(page, "PTT Method");
+        addDisabledRow(page, "VOX / DTR / RTS / CAT");
+        addDisabledRow(page, "Port");
+
+        addHeader(page, "Transmit Audio Source");
+        addDisabledRow(page, "Rear/Data / Front/Mic");
+
+        addHeader(page, "Mode");
+        addDisabledRow(page, "None / USB / Data-Pkt");
+
+        addHeader(page, "Split Operation");
+        addDisabledRow(page, "None / Rig / Fake It");
+
+        addDisabledRow(page, "Test CAT");
+        addDisabledRow(page, "Test PTT");
+        addDisabledRow(page, "Hamlib Version: not applicable (no CAT control in this port)");
+    }
+
+    // ---- Audio ----------------------------------------------------------
+
+    private void buildAudioPage(LinearLayout page) {
+        addHeader(page, "Soundcard");
+        addSubHeader(page, "Input");
+        audioDeviceGroup = new RadioGroup(this);
+        audioDeviceGroup.setOrientation(LinearLayout.VERTICAL);
+        page.addView(audioDeviceGroup);
+        populateAudioDevices();
+        Button refresh = new Button(this);
+        refresh.setText("Refresh devices");
+        refresh.setOnClickListener(v -> populateAudioDevices());
+        page.addView(refresh);
+
+        addSubHeader(page, "Output");
+        addDisabledRow(page, "(no Tx audio synthesizer in this port yet, so there's nothing to play out)");
+        addDisabledRow(page, "Channels: Mono (fixed -- the decode engine requires mono)");
+
+        addHeader(page, "Save Directory");
+        addDisabledRow(page, "Location: not applicable (no WAV/log saving in this port yet)");
+
+        addHeader(page, "AzEl Directory");
+        addDisabledRow(page, "Location: not applicable (no satellite/az-el tracking in this port)");
+
+        addHeader(page, "Remember power settings by band");
+        addDisabledCheckbox(page, "Transmit");
+        addDisabledCheckbox(page, "Tune");
     }
 
     private void populateAudioDevices() {
@@ -81,6 +241,12 @@ public final class SettingsActivity extends AppCompatActivity {
             audioDeviceGroup.addView(option);
             deviceByButtonId.put(option.getId(), device);
         }
+
+        audioDeviceGroup.setOnCheckedChangeListener((group, checkedId) -> {
+            AudioDeviceInfo device = deviceByButtonId.get(checkedId);
+            int deviceId = (device != null) ? device.getId() : StationSettings.NO_DEVICE_ID;
+            StationSettings.setPreferredAudioDeviceId(this, deviceId);
+        });
     }
 
     private static String deviceLabel(AudioDeviceInfo device) {
@@ -107,16 +273,327 @@ public final class SettingsActivity extends AppCompatActivity {
         }
     }
 
-    private void save() {
-        String call = myCallInput.getText().toString();
-        String grid = myGridInput.getText().toString();
+    // ---- Tx Macros ------------------------------------------------------
 
-        int checkedId = audioDeviceGroup.getCheckedRadioButtonId();
-        AudioDeviceInfo device = deviceByButtonId.get(checkedId);
-        int deviceId = (device != null) ? device.getId() : StationSettings.NO_DEVICE_ID;
+    private void buildTxMacrosPage(LinearLayout page) {
+        addNote(page, "Free-text Tx macros (separate from the Tx1-6 standard templates on the main screen). Just storage for now -- there's no Tx audio synthesizer in this port yet to actually send them.");
+        addEditableList(page, StationSettings.freeTextMacros(this),
+                macros -> StationSettings.setFreeTextMacros(this, macros));
+    }
 
-        StationSettings.save(this, call, grid, deviceId);
-        Toast.makeText(this, "Settings saved", Toast.LENGTH_SHORT).show();
-        finish();
+    // ---- Reporting ------------------------------------------------------
+
+    private void buildReportingPage(LinearLayout page) {
+        addNote(page, "Logging, PSK Reporter, and the UDP server all need systems (a logbook, network spotting, a local network listener) that don't exist in this port yet.");
+        addHeader(page, "Logging");
+        addDisabledCheckbox(page, "Prompt me to log QSO");
+        addDisabledCheckbox(page, "Log automatically (contesting only)");
+        addDisabledCheckbox(page, "Convert mode to RTTY");
+        addDisabledCheckbox(page, "dB reports to comments");
+        addDisabledCheckbox(page, "Clear DX call and grid after logging");
+        addDisabledRow(page, "Op Call");
+
+        addHeader(page, "Network Services");
+        addDisabledCheckbox(page, "Enable PSK Reporter Spotting");
+        addDisabledCheckbox(page, "Use TCP/IP connection");
+        addDisabledCheckbox(page, "Enable PSK Reporter band activity feedback (restart required)");
+        addDisabledRow(page, "Decoded text highlight style: Underline");
+
+        addHeader(page, "UDP Server");
+        addDisabledRow(page, "UDP Server: 127.0.0.1");
+        addDisabledRow(page, "UDP Server port number: 2237");
+        addDisabledRow(page, "Outgoing interfaces");
+        addDisabledRow(page, "Multicast TTL: 1");
+        addDisabledCheckbox(page, "Accept UDP requests");
+        addDisabledCheckbox(page, "Notify on accepted UDP request");
+        addDisabledCheckbox(page, "Accepted UDP request restores window");
+
+        addHeader(page, "Secondary UDP Server (deprecated)");
+        addDisabledCheckbox(page, "Enable logged contact ADIF broadcast");
+        addDisabledRow(page, "Server name or IP address: 127.0.0.1");
+        addDisabledRow(page, "Server port number: 2333");
+    }
+
+    // ---- Frequencies ------------------------------------------------------
+
+    private void buildFrequenciesPage(LinearLayout page) {
+        addHeader(page, "Frequency Calibration");
+        addNote(page, "Only meaningful with real CAT-controlled frequency readout, which this port doesn't have.");
+        addDisabledRow(page, "Slope: 0.0000 ppm");
+        addDisabledRow(page, "Intercept: 0.00 Hz");
+
+        addHeader(page, "Working Frequencies");
+        addNote(page, "A reference table of standard frequencies by IARU region/mode -- not yet implemented.");
+
+        addHeader(page, "Station Information");
+        addNote(page, "Per-band antenna/offset table -- not yet implemented.");
+    }
+
+    // ---- Colors ------------------------------------------------------
+
+    private void buildColorsPage(LinearLayout page) {
+        addHeader(page, "Decode Highlighting");
+        addNote(page, "All of these need a logbook/DXCC lookup this port doesn't have yet.");
+        for (String label : new String[] {
+            "My Call in message", "New Continent", "New Continent on Band", "New CQ Zone",
+            "New CQ Zone on Band", "New ITU Zone", "New ITU Zone on Band", "New DXCC",
+            "New DXCC on Band", "New Grid", "New Grid on Band", "New Call", "New Call on Band",
+            "LoTW User", "CQ in message", "Transmitted message", "Worked B4"
+        }) {
+            addDisabledCheckbox(page, label);
+        }
+        addDisabledRow(page, "Reset Highlighting");
+        addDisabledCheckbox(page, "Highlight by Mode");
+        addDisabledCheckbox(page, "Only grid Fields sought");
+        addDisabledCheckbox(page, "Include extra WAE entities");
+        addDisabledCheckbox(page, "Highlight also messages with 73 or RR73");
+
+        addHeader(page, "Logbook of the World User Validation");
+        addDisabledRow(page, "Users CSV file URL: http://lotw.arrl.org/lotw-user-activity.csv");
+        addDisabledRow(page, "Fetch Now");
+        addDisabledRow(page, "Age of last upload less than: 365 days");
+
+        addHeader(page, "CTY File Download");
+        addDisabledRow(page, "CTY File Version");
+        addDisabledRow(page, "Download Latest CTY.dat");
+    }
+
+    // ---- Advanced ------------------------------------------------------
+
+    private void buildAdvancedPage(LinearLayout page) {
+        addHeader(page, "JT65 VHF/UHF/Microwave decoding parameters");
+        addNote(page, "JT65 isn't wired into this Android app's live decode path (only FT8/FT4 are) -- the desktop CLI port has JT65, this app doesn't yet.");
+        addDisabledRow(page, "Random erasure patterns: 6");
+        addDisabledRow(page, "Aggressive decoding level: 0");
+        addDisabledCheckbox(page, "Two-pass decoding");
+
+        addHeader(page, "Miscellaneous");
+        addDisabledRow(page, "Degrade S/N of .wav file: 0.0 dB");
+        addDisabledRow(page, "Receiver bandwidth: 4000 Hz");
+        addDisabledRow(page, "Tx delay: 0.0 s");
+        addDisabledRow(page, "Tone spacing: x2 / x4");
+        addDisabledRow(page, "Waterfall spectra: Low sidelobes / Most sensitive");
+
+        addHeader(page, "Special operating activity");
+        addNote(page, "Fox/Hound and contest modes all need QSO automation, which doesn't exist in this port yet.");
+        addDisabledCheckbox(page, "Special operating activity");
+        for (String label : new String[] {
+            "Fox", "Hound", "SuperFox mode", "OTP", "Show OTP messages", "NA VHF",
+            "EU VHF Contest", "WW Digi Contest", "ARRL Digi Contest", "Q65 Pileup",
+            "ARRL Field Day", "FT Roundup", "CQ with individual contest name"
+        }) {
+            addDisabledCheckbox(page, label);
+        }
+
+        addHeader(page, "GUI tweaks for high-resolution monitors");
+        addNote(page, "Not applicable on Android.");
+        addDisabledCheckbox(page, "HighDPI scaling (restart required)");
+        addDisabledCheckbox(page, "Increased height of the tab widget (restart required)");
+    }
+
+    // ---- WSJT-Z ------------------------------------------------------
+
+    private void buildWsjtzPage(LinearLayout page) {
+        addHeader(page, "QRZ.com");
+        addNote(page, "Needs network calls and credential storage this port doesn't have yet.");
+        addDisabledRow(page, "Username");
+        addDisabledRow(page, "Password");
+
+        addHeader(page, "RX Windows");
+        addNote(page, "Most of these need a logbook/DXCC lookup this port doesn't have; the real app's own double-click-to-track is this app's tap-to-track, already wired on the main screen.");
+        for (String label : new String[] {
+            "Show distance when locator is available", "Display dxcc in raw view",
+            "Band Activity click to clipboard", "Show state for US callsigns",
+            "Clear RX windows when band changed", "Show bearing when locator is available",
+            "Highlight current DX", "Display colours/dxcc for all messages",
+            "Remove extra characters from decodes", "Freeze Band Activity on mouse hover"
+        }) {
+            addDisabledCheckbox(page, label);
+        }
+        addDisabledRow(page, "Separator color: #777777");
+        addDisabledRow(page, "Country padding: 42");
+
+        addHeader(page, "Custom WD Timer");
+        addDisabledCheckbox(page, "Custom WD Timer");
+        addDisabledRow(page, "FT8: 2.00");
+        addDisabledRow(page, "FT4: 1.00");
+        addDisabledRow(page, "FT2: 1.00");
+
+        addHeader(page, "Ignore List");
+        addNote(page, "Callsigns here are filtered out of Band Activity -- this one is real.");
+        addEditableList(page, StationSettings.ignoreList(this),
+                calls -> StationSettings.setIgnoreList(this, calls));
+        addDisabledRow(page, "List reset interval: 0 min");
+
+        addHeader(page, "Debug");
+        addDisabledRow(page, "Screen only / File only / Both");
+
+        addDisabledCheckbox(page, "Find free freq after auto band/mode change");
+        addDisabledRow(page, "Wide (200-3000) / Narrow (500-2000)");
+        addDisabledRow(page, "Custom alert command line");
+    }
+
+    // ---- Shared widget-building helpers ------------------------------------
+
+    private void addHeader(LinearLayout page, String title) {
+        TextView header = new TextView(this);
+        header.setText(title);
+        header.setTypeface(null, Typeface.BOLD);
+        header.setTextSize(16);
+        header.setPadding(0, 28, 0, 6);
+        page.addView(header);
+    }
+
+    private void addSubHeader(LinearLayout page, String title) {
+        TextView header = new TextView(this);
+        header.setText(title);
+        header.setTypeface(null, Typeface.BOLD);
+        header.setPadding(0, 10, 0, 2);
+        page.addView(header);
+    }
+
+    private void addNote(LinearLayout page, String text) {
+        TextView note = new TextView(this);
+        note.setText(text);
+        note.setTextSize(12);
+        note.setPadding(0, 0, 0, 8);
+        page.addView(note);
+    }
+
+    private void addDisabledRow(LinearLayout page, String label) {
+        TextView row = new TextView(this);
+        row.setText(label);
+        row.setEnabled(false);
+        row.setPadding(0, 6, 0, 6);
+        page.addView(row);
+    }
+
+    private void addDisabledCheckbox(LinearLayout page, String label) {
+        CheckBox checkBox = new CheckBox(this);
+        checkBox.setText(label);
+        checkBox.setEnabled(false);
+        page.addView(checkBox);
+    }
+
+    private interface TextConsumer {
+        void accept(String text);
+    }
+
+    private interface BoolConsumer {
+        void accept(boolean value);
+    }
+
+    private interface IntConsumer {
+        void accept(int value);
+    }
+
+    private interface ListConsumer {
+        void accept(List<String> values);
+    }
+
+    private void addEditText(LinearLayout page, String hint, String initialValue, TextConsumer onChange) {
+        EditText editText = new EditText(this);
+        editText.setHint(hint);
+        editText.setText(initialValue);
+        editText.addTextChangedListener(new SimpleTextWatcher(text -> onChange.accept(text)));
+        page.addView(editText);
+    }
+
+    private void addIntEditText(LinearLayout page, String label, int initialValue, IntConsumer onChange) {
+        TextView labelView = new TextView(this);
+        labelView.setText(label);
+        labelView.setPadding(0, 10, 0, 0);
+        page.addView(labelView);
+
+        EditText editText = new EditText(this);
+        editText.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        editText.setText(String.valueOf(initialValue));
+        editText.addTextChangedListener(new SimpleTextWatcher(text -> {
+            try {
+                onChange.accept(Integer.parseInt(text.trim()));
+            } catch (NumberFormatException ignored) {
+                // Leave the stored value as-is until the user finishes typing a valid number.
+            }
+        }));
+        page.addView(editText);
+    }
+
+    private void addCheckbox(LinearLayout page, String label, boolean initialValue, BoolConsumer onChange) {
+        CheckBox checkBox = new CheckBox(this);
+        checkBox.setText(label);
+        checkBox.setChecked(initialValue);
+        checkBox.setOnCheckedChangeListener((button, checked) -> onChange.accept(checked));
+        page.addView(checkBox);
+    }
+
+    /** Add/delete list editor, reused by both Tx Macros and the Ignore List. */
+    private void addEditableList(LinearLayout page, List<String> initialItems, ListConsumer onChange) {
+        List<String> items = new ArrayList<>(initialItems);
+        LinearLayout rowsContainer = new LinearLayout(this);
+        rowsContainer.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout addRow = new LinearLayout(this);
+        addRow.setOrientation(LinearLayout.HORIZONTAL);
+        EditText newItemInput = new EditText(this);
+        LinearLayout.LayoutParams inputParams =
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        addRow.addView(newItemInput, inputParams);
+        Button addButton = new Button(this);
+        addButton.setText("Add");
+        addRow.addView(addButton);
+        page.addView(addRow);
+        page.addView(rowsContainer);
+
+        Runnable[] render = new Runnable[1];
+        render[0] = () -> {
+            rowsContainer.removeAllViews();
+            for (String item : items) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                TextView itemText = new TextView(this);
+                itemText.setText(item);
+                LinearLayout.LayoutParams itemParams =
+                        new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                row.addView(itemText, itemParams);
+                Button deleteButton = new Button(this);
+                deleteButton.setText("Delete");
+                deleteButton.setOnClickListener(v -> {
+                    items.remove(item);
+                    onChange.accept(items);
+                    render[0].run();
+                });
+                row.addView(deleteButton);
+                rowsContainer.addView(row);
+            }
+        };
+        addButton.setOnClickListener(v -> {
+            String text = newItemInput.getText().toString().trim();
+            if (!text.isEmpty()) {
+                items.add(text);
+                onChange.accept(items);
+                newItemInput.setText("");
+                render[0].run();
+            }
+        });
+        render[0].run();
+    }
+
+    private static final class SimpleTextWatcher implements TextWatcher {
+        private final TextConsumer onChange;
+
+        SimpleTextWatcher(TextConsumer onChange) {
+            this.onChange = onChange;
+        }
+
+        @Override
+        public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+        @Override
+        public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+        @Override
+        public void afterTextChanged(Editable s) {
+            onChange.accept(s.toString());
+        }
     }
 }

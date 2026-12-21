@@ -30,6 +30,7 @@ import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.tabs.TabLayout;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -105,6 +106,14 @@ public final class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         refreshTxMacroText();
+        applyDecodedTextSize();
+        renderBandActivity();
+    }
+
+    private void applyDecodedTextSize() {
+        float sizeSp = StationSettings.decodedTextSizeSp(this);
+        bandActivityText.setTextSize(sizeSp);
+        rxFrequencyText.setTextSize(sizeSp);
     }
 
     private void startMonitoring() {
@@ -167,10 +176,47 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void onDecode(SlotDecode decode) {
+        if (isIgnored(decode.message)) {
+            return;
+        }
         runOnUiThread(() -> {
             bandActivityDecodes.add(decode);
-            bandActivityText.append(decode.formatLine() + "\n");
+            renderBandActivity();
         });
+    }
+
+    /** Set from the WSJT-Z Settings tab's Ignore List. */
+    private boolean isIgnored(String message) {
+        for (String call : StationSettings.ignoreList(this)) {
+            if (Pattern.compile("\\b" + Pattern.quote(call) + "\\b").matcher(message).find()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Rebuilds Band Activity from the full decode list per the General tab's display-format settings. */
+    private void renderBandActivity() {
+        renderDecodeList(bandActivityText, bandActivityDecodes);
+    }
+
+    private void renderDecodeList(TextView target, List<SlotDecode> decodes) {
+        List<SlotDecode> ordered = new ArrayList<>(decodes);
+        if (StationSettings.startNewPeriodAtTop(this)) {
+            Collections.reverse(ordered);
+        }
+        boolean blankLineBetweenPeriods = StationSettings.blankLineBetweenPeriods(this);
+
+        StringBuilder sb = new StringBuilder();
+        String lastHhmmss = null;
+        for (SlotDecode d : ordered) {
+            if (blankLineBetweenPeriods && lastHhmmss != null && !lastHhmmss.equals(d.hhmmss)) {
+                sb.append('\n');
+            }
+            sb.append(d.formatLine()).append('\n');
+            lastHhmmss = d.hhmmss;
+        }
+        target.setText(sb.toString());
     }
 
     @Override
@@ -225,13 +271,13 @@ public final class MainActivity extends AppCompatActivity {
         }
         int freq = Integer.parseInt(m.group(4).trim());
 
-        StringBuilder sb = new StringBuilder();
+        List<SlotDecode> matching = new ArrayList<>();
         for (SlotDecode d : bandActivityDecodes) {
             if (Math.round(d.freqHz) == freq) {
-                sb.append(d.formatLine()).append('\n');
+                matching.add(d);
             }
         }
-        rxFrequencyText.setText(sb.toString());
+        renderDecodeList(rxFrequencyText, matching);
     }
 
     private void setUpQsoTabs() {
