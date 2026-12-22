@@ -1088,6 +1088,75 @@ that its target is a real ELF binary, not a shell script, so the
 the project's own `gradle.properties` — a plain x86_64 dev machine
 doesn't need any of this.
 
+**Phase 19 continued — Settings, the real main window shape, and ADIF
+logging:**
+
+Three more rounds of "load the real shape, wire a slice" against the
+real app's own Qt source (`widgets/mainwindow.ui`, `mainwindow.cpp`,
+the Settings `.ui` files), not guessed from screenshots alone:
+
+- `SettingsActivity` was rebuilt from a single page into the real
+  Settings dialog's full 9-tab shape (General, Radio, Audio, Tx
+  Macros, Reporting, Frequencies, Colors, Advanced, WSJT-Z), each tab
+  showing every real control — most disabled with a note on what
+  system they'd need (rig/CAT control, PSK Reporter/UDP networking, a
+  DXCC/country database, QRZ.com), the rest (station call/grid, audio
+  input device, Band Activity display formatting, Tx macro free text,
+  an ignore list, decode highlighting) wired for real and persisted
+  immediately via `StationSettings` (no separate batched Save, same as
+  the real app).
+- `MainActivity`'s layout was reordered to match the real desktop
+  window's control positions, and the real `menuView` menu was added
+  in full (again read straight out of `mainwindow.ui`/`.cpp`, not
+  guessed) — three items wired for real (Color highlighting scheme
+  navigation, SWL Mode, Dark Mode via `AppCompatDelegate` +
+  `recreate()`), the rest shown-but-disabled. The real app's `cbMenus`/
+  `cbMini` bottom checkboxes (not part of the View menu at all in the
+  real `.ui` — confirmed by grepping for their widget names) are real:
+  Menus hides the toolbar and persists (`ShowMenus`, default on);
+  Mini hides the Pwr row, QSO tabs/controls, Log QSO, Monitor, and
+  Decode, and — matching the real `on_cbMini_toggled` exactly — does
+  *not* persist across restarts.
+- Real ADIF logging: a Log QSO button (a manual-entry dialog, since
+  this port has no QSO-automation state to log from automatically)
+  appends to an on-phone ADIF log, and Band Activity highlights decoded
+  lines New Call/New Grid/Worked B4 (green/yellow/gray) against it —
+  the only three of the real Colors tab's highlight categories this
+  port can do for real, since they only need that one log file, not a
+  DXCC/country database like the rest. Reused rather than reinvented:
+  `com.wsjtz.ft8.message.Callsign.check()` (already a tested port of
+  `chkcall.f90`) to tell a callsign token apart from grids/reports/
+  "CQ"/"RR73" in a decode message, instead of writing new regex logic
+  that could disagree with the rest of this project's own callsign
+  handling.
+
+  The log's on-phone location took two tries to get right, both
+  confirmed by testing live on a real Android 13 phone rather than
+  reasoning about scoped storage from documentation alone. The first
+  attempt used `getExternalFilesDir(null)` (no permission needed, but
+  invisible in a normal file manager on Android 11+). Moved to the
+  public Downloads folder for real browsability, which exposed two
+  more real scoped-storage behaviors worth recording: (1) API 29+ has
+  no raw filesystem path for Downloads any more, so writes go through
+  `MediaStore.Downloads` (a plain `java.io.File` fallback still covers
+  `minSdk 24`'s API 24-28 range); (2) a file placed in Downloads by
+  anything other than this app — `adb push`, a file manager, another
+  app — is invisible to this app's own `MediaStore` queries under any
+  name, confirmed by testing against a file pushed there directly, so
+  carrying a log over from a real WSJT-X/WSJT-Z install needs a real
+  "Import existing log..." picker (Storage Access Framework's
+  `ACTION_OPEN_DOCUMENT`, which always works regardless of scoped
+  storage) rather than just telling the user to copy a file to a fixed
+  path. The app's own managed copy is also deliberately *not* named
+  `wsjtx_log.adi` (matching the real app's own filename) — reproduced
+  live that `MediaStore` enforces unique (display name, relative path)
+  pairs across every app, not just this one, and silently renames a
+  colliding insert by changing the existing row's actual stored
+  display name, which would make this app's own next find-or-create
+  silently miss it and create yet another copy; picking a name a
+  user's own reference copy wouldn't collide with avoids that bug
+  class entirely rather than working around it after the fact.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
