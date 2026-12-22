@@ -1716,15 +1716,37 @@ other:
 
 **Verified against real hardware** (RS-978/mcHF, VID 0483/PID 5732)
 after both fixes: Settings > Radio's Connect succeeded ("Serial Port:
-Connected"), Test CAT read back the rig's real live dial frequency/mode
-("7.074 MHz USB"), and selecting 40m on the main screen's Band spinner
-sent a real `rig_set_freq` over the live USB connection -- logcat
-confirms Hamlib's `ft847_set_freq` encoded 7074000 Hz, wrote the real
-5-byte FT-847-style CAT frame (`00 70 74 00 01`) to the actual USB
-serial port, and `rig_set_freq` returned `RIG_OK`. This is the first
-confirmed real-hardware CAT round-trip in this entire Android port --
-closes the gap both the Hamlib section above and the previous
-subsection left open.
+Connected") and Test CAT read back the rig's real live dial
+frequency/mode ("7.074 MHz USB"). The first Band-spinner retune
+attempt (selecting a band whose frequency happened to already match
+the rig's current dial -- a weak test in hindsight) and a second
+attempt to a genuinely different band both logged a clean
+`rig_set_freq` returning `RIG_OK`, but the second one's target
+frequency didn't visibly take on the rig. Added `HamlibLoopbackBridge`
+byte-level logging (`Log.d` of every byte crossing the bridge in both
+directions, tagged `HamlibBridge`) to see whether the command bytes
+were actually reaching the real USB device versus just succeeding
+inside Hamlib's own socket write -- confirmed they were: every byte of
+the 5-byte `ft847_set_freq` frame (e.g. `01 81 00 00 01` for 18.100
+MHz, BCD-correct) was written to the real `UsbSerialPort` with no I/O
+error, and the rig wrote back a single `00` ACK byte, exactly as the
+real FT-847 CAT spec describes for a Set command. Software-side, this
+was as clean as it gets -- yet the dial still hadn't moved.
+
+The user power-cycled the physical radio and retried the same Band
+change: this time the RS-978's own display showed 18.100 MHz,
+confirming the entire path -- Band spinner -> `RigManager
+.setFrequencyAsync` -> `HamlibRigProtocol` -> `HamlibLoopbackBridge` ->
+real `UsbSerialPort` -> real mcHF firmware -- actually retunes the
+radio end to end. (The likely explanation for the one failed attempt:
+some leftover state on the rig from the EPERM/ECONNREFUSED connection
+attempts made earlier in the same debugging session, cleared by the
+power cycle -- not a bug in this port's own code, which the byte-level
+trace had already shown was behaving correctly throughout.) This is
+the first confirmed, user-observed real-hardware CAT retune in this
+entire Android port -- closes the gap both the Hamlib section above
+and the previous subsection left open, and is the concrete answer to
+"is CAT working": yes.
 
 ## Verification methodology
 

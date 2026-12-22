@@ -1,5 +1,7 @@
 package com.wsjtz.android.rig;
 
+import android.util.Log;
+
 import com.hoho.android.usbserial.driver.UsbSerialPort;
 
 import java.io.IOException;
@@ -23,6 +25,7 @@ import java.net.Socket;
  * both threads' reads with an IOException.
  */
 final class HamlibLoopbackBridge implements AutoCloseable {
+    private static final String TAG = "HamlibBridge";
     private static final int READ_CHUNK_TIMEOUT_MS = 300;
     private static final int WRITE_TIMEOUT_MS = 500;
 
@@ -76,14 +79,30 @@ final class HamlibLoopbackBridge implements AutoCloseable {
     }
 
     private ByteReader serialReader(UsbSerialPort serialPort) {
-        return buf -> serialPort.read(buf, READ_CHUNK_TIMEOUT_MS);
+        return buf -> {
+            int n = serialPort.read(buf, READ_CHUNK_TIMEOUT_MS);
+            if (n > 0) {
+                Log.d(TAG, "serial -> hamlib: " + hex(java.util.Arrays.copyOf(buf, n)));
+            }
+            return n;
+        };
     }
 
     private ByteWriter serialWriter(UsbSerialPort serialPort) {
         return (buf, len) -> {
             byte[] exact = len == buf.length ? buf : java.util.Arrays.copyOf(buf, len);
+            Log.d(TAG, "serial <- hamlib: " + hex(exact));
             serialPort.write(exact, WRITE_TIMEOUT_MS);
+            Log.d(TAG, "serial <- hamlib: write() returned (no exception)");
         };
+    }
+
+    private static String hex(byte[] buf) {
+        StringBuilder sb = new StringBuilder();
+        for (byte b : buf) {
+            sb.append(String.format("%02X ", b));
+        }
+        return sb.toString();
     }
 
     private void pump(ByteReader reader, ByteWriter writer) {
@@ -95,8 +114,14 @@ final class HamlibLoopbackBridge implements AutoCloseable {
                     writer.write(buf, n);
                 }
             }
-        } catch (IOException ignored) {
-            // Expected once close() tears down the socket/port this thread is blocked on.
+        } catch (IOException e) {
+            // Normally expected once close() tears down the socket/port this
+            // thread is blocked on -- but logged (not swallowed) since a
+            // write()/read() failure *during* a live session (e.g. a USB
+            // bulk-transfer timeout) would otherwise silently kill this pump
+            // thread with no trace, permanently breaking CAT for the rest of
+            // the connection without any error ever surfacing to the user.
+            Log.w(TAG, "pump thread exiting: " + e, e);
         }
     }
 
