@@ -1748,6 +1748,16 @@ entire Android port -- closes the gap both the Hamlib section above
 and the previous subsection left open, and is the concrete answer to
 "is CAT working": yes.
 
+**Test PTT confirmed against the same real hardware too.** The
+`HamlibBridge` trace shows a clean PTT-on write (`00 00 00 00 08`,
+Yaesu CAT's PTT-on frame) followed ~1s later by the watchdog's PTT-off
+write (`00 00 00 01 88`), each with its own single-byte ACK read back
+and `rig_set_ptt` returning `RIG_OK` both times -- and the user
+confirmed the real rig actually keyed and unkeyed. Between the Band
+spinner's frequency retune and Test PTT's keying, both halves of real
+CAT control (set frequency, set PTT) are now confirmed working
+end-to-end against real hardware, independently of each other.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
