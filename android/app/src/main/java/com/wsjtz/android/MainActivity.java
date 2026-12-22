@@ -28,8 +28,12 @@ import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.RadioButton;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.widget.ToggleButton;
@@ -95,6 +99,9 @@ public final class MainActivity extends AppCompatActivity {
     private TextView waterfallFreqLabel;
     private View waterfallContainer;
     private int currentRxFrequencyHz = 1500;
+    private Spinner bandSpinner;
+    private TextView bandDialFreqText;
+    private Band currentBand; // null until the user picks one -- no band tagged in ADIF until then, same as the real app's "OOB" state
 
     // Grouped for View > Mini (on_cbMini_toggled in the real mainwindow.cpp).
     private View pwrRow;
@@ -317,7 +324,86 @@ public final class MainActivity extends AppCompatActivity {
         buildTxMacroRows();
         setUpMenusAndMiniCheckboxes();
         setUpWaterfall();
+        setUpBandSpinner();
         applySwlMode(StationSettings.swlMode(this));
+    }
+
+    /**
+     * Band (real app: ui->bandComboBox): picks the standard FT8/FT4 calling
+     * frequency for the chosen band. Retunes the rig via CAT when one's
+     * connected (audio-only otherwise -- this port has no rig dial frequency
+     * of its own to fall back on, same "proceed without a rig" treatment
+     * {@link RigManager#setPttForTx} already uses), clears stale decodes
+     * from whatever band was previously selected, and tags the Band field
+     * for ADIF logging.
+     */
+    private void setUpBandSpinner() {
+        bandSpinner = findViewById(R.id.bandSpinner);
+        bandDialFreqText = findViewById(R.id.bandDialFreqText);
+
+        List<String> labels = new ArrayList<>();
+        labels.add("--");
+        for (Band band : Band.all()) {
+            labels.add(band.label);
+        }
+        bandSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, labels));
+
+        String storedBand = StationSettings.lastBand(this);
+        int initialPosition = 0;
+        if (!storedBand.isEmpty()) {
+            for (int i = 0; i < Band.all().length; i++) {
+                if (Band.all()[i].name().equals(storedBand)) {
+                    initialPosition = i + 1; // +1 for the leading "--"
+                    currentBand = Band.all()[i];
+                    break;
+                }
+            }
+        }
+        bandSpinner.setSelection(initialPosition, false);
+        updateBandDialFreqText();
+
+        bandSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                currentBand = position == 0 ? null : Band.all()[position - 1];
+                StationSettings.setLastBand(MainActivity.this, currentBand == null ? "" : currentBand.name());
+                updateBandDialFreqText();
+                if (currentBand == null) {
+                    return;
+                }
+                long dialHz = currentBand.dialHzFor(currentMode);
+                if (rigManager.isConnected()) {
+                    rigManager.setFrequencyAsync(dialHz, new RigManager.ResultCallback<Void>() {
+                        @Override
+                        public void onResult(Void value) {
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            Toast.makeText(MainActivity.this, "Band retune failed: " + message, Toast.LENGTH_SHORT).show();
+                        }
+                    });
+                }
+                // Stale: last band's decodes don't belong to this one.
+                bandActivityDecodes.clear();
+                bandActivityText.setText("");
+                rxFrequencyText.setText("");
+                waterfallView.clear();
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+    }
+
+    private void updateBandDialFreqText() {
+        if (currentBand == null) {
+            bandDialFreqText.setText("");
+        } else {
+            long hz = currentBand.dialHzFor(currentMode);
+            bandDialFreqText.setText(String.format(Locale.US, "%,.3f MHz", hz / 1_000_000.0));
+        }
     }
 
     /**
@@ -347,6 +433,30 @@ public final class MainActivity extends AppCompatActivity {
 
         engine.setWaterfallListener(db -> runOnUiThread(() -> waterfallView.pushRow(db)));
         engine.setSingleDecode(StationSettings.singleDecode(this), currentRxFrequencyHz);
+
+        SeekBar zeroSlider = findViewById(R.id.waterfallZeroSlider);
+        SeekBar gainSlider = findViewById(R.id.waterfallGainSlider);
+        SeekBar.OnSeekBarChangeListener onZeroOrGainChanged = new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                // Slider is 0..100, centered at 50: zero maps to -0.5..+0.5, gain to 0.2..5.0 (log-ish via centered linear is close enough for a contrast knob).
+                float zero = (zeroSlider.getProgress() - 50) / 100f;
+                float gain = 0.2f + (gainSlider.getProgress() / 100f) * 4.8f;
+                waterfallView.setZeroAndGain(zero, gain);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        };
+        zeroSlider.setOnSeekBarChangeListener(onZeroOrGainChanged);
+        gainSlider.setOnSeekBarChangeListener(onZeroOrGainChanged);
+
+        findViewById(R.id.btnWaterfallClear).setOnClickListener(v -> waterfallView.clear());
     }
 
     private void updateWaterfallFreqLabel() {
@@ -440,8 +550,8 @@ public final class MainActivity extends AppCompatActivity {
                     String grid = gridInput.getText().toString().trim().toUpperCase(Locale.US);
                     String rstSent = rstSentInput.getText().toString().trim();
                     String rstRcvd = rstRcvdInput.getText().toString().trim();
-                    AdifLog.append(this, call, grid, currentMode, rstSent, rstRcvd,
-                            StationSettings.myCall(this), StationSettings.myGrid(this));
+                    AdifLog.append(this, call, grid, currentMode, currentBand == null ? "" : currentBand.adifBand(),
+                            rstSent, rstRcvd, StationSettings.myCall(this), StationSettings.myGrid(this));
                     refreshWorkedIndex();
                     renderBandActivity();
                     Toast.makeText(this, "Logged " + call, Toast.LENGTH_SHORT).show();

@@ -112,7 +112,7 @@ final class AdifLog {
     }
 
     /** Appends one QSO record, creating the file (with an ADIF header) first if it doesn't exist yet. */
-    static void append(Context context, String call, String grid, String mode,
+    static void append(Context context, String call, String grid, String mode, String band,
                         String rstSent, String rstRcvd, String myCall, String myGrid) {
         SimpleDateFormat dateFormat = new SimpleDateFormat("yyyyMMdd", Locale.US);
         SimpleDateFormat timeFormat = new SimpleDateFormat("HHmmss", Locale.US);
@@ -128,6 +128,9 @@ final class AdifLog {
             sb.append(adifField("gridsquare", grid));
         }
         sb.append(adifField("mode", mode));
+        if (!isEmpty(band)) {
+            sb.append(adifField("band", band));
+        }
         if (!isEmpty(rstSent)) {
             sb.append(adifField("rst_sent", rstSent));
         }

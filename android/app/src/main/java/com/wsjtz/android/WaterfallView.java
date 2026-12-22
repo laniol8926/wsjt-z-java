@@ -35,6 +35,14 @@ public final class WaterfallView extends View {
     private Integer selectedFreqHz;
     private IntConsumer onFrequencySelected;
 
+    // Real app's zero/gain sliders, applied on top of the auto-ranged
+    // min/max below rather than replacing it -- auto-range alone means one
+    // strong signal or a noise-floor shift washes out everything else, so
+    // these let the user shift the black point (zero) and stretch the
+    // contrast (gain) manually, same job the real sliders do.
+    private float zero = 0f; // -0.5..+0.5
+    private float gain = 1f; // 0.2..5.0
+
     public WaterfallView(Context context, AttributeSet attrs) {
         super(context, attrs);
         markerPaint.setColor(Color.WHITE);
@@ -43,6 +51,21 @@ public final class WaterfallView extends View {
 
     void setOnFrequencySelected(IntConsumer listener) {
         this.onFrequencySelected = listener;
+    }
+
+    /** @param zero -0.5..+0.5 (shifts the black point), @param gain 0.2..5.0 (contrast multiplier), both centered at a neutral 0f/1f default. */
+    void setZeroAndGain(float zero, float gain) {
+        this.zero = zero;
+        this.gain = gain;
+        redrawBitmap();
+        invalidate();
+    }
+
+    /** Resets the scrolling history -- useful after a Band change, same as the real app clearing its own waterfall on retune. */
+    void clear() {
+        nextRow = 0;
+        filledRows = 0;
+        invalidate();
     }
 
     /** Must be called once before the first {@link #pushRow} (sets bin count). */
@@ -100,7 +123,9 @@ public final class WaterfallView extends View {
         for (int r = 0; r < filledRows; r++) {
             float[] values = rows[sourceRowFor(r)];
             for (int i = 0; i < bins; i++) {
-                pixels[i] = heatColor((values[i] - min) / (max - min));
+                float t = (values[i] - min) / (max - min); // auto-ranged 0..1
+                t = (t - zero) * gain; // user-adjustable black point + contrast on top
+                pixels[i] = heatColor(t);
             }
             bitmap.setPixels(pixels, 0, bins, 0, topGap + r, bins, 1);
         }

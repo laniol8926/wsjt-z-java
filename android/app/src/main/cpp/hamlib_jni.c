@@ -16,7 +16,63 @@
 #include <jni.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include <hamlib/rig.h>
+
+// rig_list_foreach() only sees backends that have actually registered their
+// rig_caps -- on this static build (no dlopen plugins) that means calling
+// rig_load_all_backends() once first. Guarded so repeat Settings visits
+// don't keep clearing/rebuilding Hamlib's internal model hash table.
+static int g_backends_loaded = 0;
+
+#define MAX_RIG_MODELS 600
+
+struct model_entry
+{
+    int id;
+    char label[96];
+};
+
+static struct model_entry g_models[MAX_RIG_MODELS];
+static int g_model_count;
+
+static int collect_model_cb(const struct rig_caps *caps, rig_ptr_t data)
+{
+    (void) data;
+    if (g_model_count >= MAX_RIG_MODELS)
+    {
+        return 0; // stop
+    }
+    struct model_entry *e = &g_models[g_model_count++];
+    e->id = (int) caps->rig_model;
+    snprintf(e->label, sizeof(e->label), "%s %s", caps->mfg_name, caps->model_name);
+    return 1; // continue
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_wsjtz_android_rig_HamlibNative_nativeListRigs(JNIEnv *env, jclass clazz)
+{
+    if (!g_backends_loaded)
+    {
+        rig_load_all_backends();
+        g_backends_loaded = 1;
+    }
+
+    g_model_count = 0;
+    rig_list_foreach(collect_model_cb, NULL);
+
+    jclass stringClass = (*env)->FindClass(env, "java/lang/String");
+    jobjectArray result = (*env)->NewObjectArray(env, g_model_count, stringClass, NULL);
+    for (int i = 0; i < g_model_count; i++)
+    {
+        char buf[112];
+        snprintf(buf, sizeof(buf), "%d|%s", g_models[i].id, g_models[i].label);
+        jstring s = (*env)->NewStringUTF(env, buf);
+        (*env)->SetObjectArrayElement(env, result, i, s);
+        (*env)->DeleteLocalRef(env, s);
+    }
+    return result;
+}
 
 JNIEXPORT jlong JNICALL
 Java_com_wsjtz_android_rig_HamlibNative_nativeOpen(JNIEnv *env, jclass clazz,

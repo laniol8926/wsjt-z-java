@@ -1560,24 +1560,108 @@ what *decodes* the bytes changes.
   bridge and the native `RIG*` handle; `RigProtocol` gained a default
   no-op `close()` so `RigManager.disconnect()` can tear this down
   (the hand-rolled protocols don't need it).
-- Settings > Radio gained three more options alongside the existing
-  Yaesu/Kenwood hand-rolled ones: "Hamlib: M0NKA mcHF QRP" (the real
-  mcHF/RS-978 backend -- the one to actually pick for that rig),
-  "Hamlib: generic FT-817" (fallback for true FT-817/FT-818 or other
-  clones), and "Hamlib: Kenwood TS-480 family" -- existing working
-  rigs aren't forced onto the new path.
+- Settings > Radio gained a third option alongside the existing
+  Yaesu/Kenwood hand-rolled ones: "Hamlib" (see the next section below
+  for how this grew from three hardcoded models into every rig Hamlib
+  was built with) -- existing working rigs aren't forced onto the new
+  path.
 
 **Verified so far**: the full chain builds -- cross-compiled
 `libhamlib.a`, the JNI shim linking against it, the Java wiring, and
 `./gradlew :app:assembleDebug` -- and installs cleanly on the test
-phone with `libhamlib_jni.so` correctly packaged into the APK (its
-only external dependencies are `liblog`/`libdl`/`libc`, all always
-present). **Not yet verified**: an actual CAT round-trip against real
-hardware -- neither the RS-978 nor the QMX was plugged in during this
-session, so `rig_open()`'s real network-connect-through-the-bridge
-path and the mcHF retry logic haven't been exercised against an actual
-radio yet. That's the natural next step once either rig is connected,
+phone with `libhamlib_jni.so` correctly packaged into the APK. **Not
+yet verified**: an actual CAT round-trip against real hardware --
+neither the RS-978 nor the QMX was plugged in during this session, so
+`rig_open()`'s real network-connect-through-the-bridge path and the
+mcHF retry logic haven't been exercised against an actual radio yet.
+That's the natural next step once either rig is connected,
 watchdog-protected the same way the existing Tx engine is.
+
+### Phase 19 continued — every Hamlib rig (not a hand-picked few), Band selection with CAT retune, and waterfall gain/zero/clear controls
+
+The user pushed back on the three hardcoded Hamlib options above
+("need all hamlib rig options to show up not just the ones I have")
+and separately asked for two things the real desktop app has that
+Android didn't: band selection (`ui->bandComboBox`) and manual
+waterfall controls. All three landed together this round.
+
+**Full Hamlib rig list, via Hamlib's own introspection, not a curated
+subset.** `rig_list_foreach(callback, data)` (declared in
+`include/hamlib/rig.h`) walks every registered `rig_caps`; the
+callback returns 0 to stop, nonzero to continue (confirmed from
+`src/register.c`). On a static build (no dlopen plugins), backends
+aren't registered until `rig_load_all_backends()` runs once --
+confirmed by reading `rig_init()`'s own `rig_check_backend()` call,
+which is why the old 3-hardcoded-model `nativeOpen` path worked
+without ever calling it explicitly. `grep -rn "rig_register"
+rigs/*/*.c | wc -l` against this 4.7.2 build: **334** rig models.
+`hamlib_jni.c` gained `nativeListRigs()`, collecting every
+`"<id>|<mfg> <model_name>"` into a bounded 600-entry buffer (guarded
+so repeat Settings visits don't re-trigger `rig_load_all_backends()`);
+`RigManager.listHamlibRigs()`/`HamlibRigInfo` expose it to Java.
+`ProtocolType.HAMLIB_FT817`/`HAMLIB_TS480`/`HAMLIB_MCHFQRP` collapsed
+into one `HAMLIB` value carrying whichever model id the user picked.
+Settings > Radio's three Hamlib radio buttons collapsed into one
+"Hamlib (search the full rig list below)" option plus an
+`AutoCompleteTextView`: Android's default `ArrayAdapter` filter is
+prefix-only (`startsWith`), which fails a natural search like "QMX"
+against a label formatted "QRP Labs QMX", so the filter is a custom
+`Filter` subclass doing substring matching instead. Verified live:
+typing "mchf" into the search box surfaces "M0NKA mcHF QRP (1045)"
+out of the full 334-entry list.
+
+**A real linking bug this surfaced**: the first rebuild after adding
+`nativeListRigs()` ANR'd/crashed the instant Settings > Radio was
+opened -- `dlopen failed: cannot locate symbol "pow"`. Exercising
+`rig_load_all_backends()` runs far more backend init code than the
+old 3-model path ever touched, and some of that code calls `pow()`
+(libm), which the original link command never linked against (just
+`-llog`). Fixed by adding `-lm` to the cross-compile/link command;
+confirmed the rebuilt `.so`'s dynamic section now lists `NEEDED
+libm.so` (`llvm-objdump -p`) where it didn't before, and Settings >
+Radio opens cleanly afterward.
+
+**Band selection** (`Band.java`, new enum): 11 bands (160m-2m),
+standard FT8/FT4 calling frequencies trimmed by hand from the real
+app's own `models/FrequencyList.cpp` default table down to the two
+modes this port implements (160m has no standard FT4 entry in the
+real app's own defaults either, so `ft4Hz` falls back to `ft8Hz`
+there). Placed in the layout exactly where the real app puts its band
+combo: directly below the Band Activity pane, not as a generic row
+elsewhere, matching `mainwindow.cpp`'s `on_bandComboBox_activated`
+(look up the band's frequency, retune, clear stale decodes). Picking
+a band updates a black LCD-style frequency readout, retunes the rig
+via the new `RigManager.setFrequencyAsync()` if one's connected
+(audio-only otherwise -- same "proceed without a rig" treatment as
+PTT), clears Band Activity/Rx Frequency/the waterfall (stale decodes
+belong to the old band), persists the selection (`StationSettings
+.lastBand`/`setLastBand`), and tags the ADIF `Band` field
+(`AdifLog.append` gained a `band` parameter). This is also the
+concrete way to test whether a Hamlib CAT connection is actually
+keying/tuning the radio: pick a rig in Settings, connect, then change
+bands on the main screen and watch the rig's own display retune.
+
+**Waterfall gain/zero/clear** (`WaterfallView.java`): the existing
+auto min/max ranging alone washes out weak signals whenever one
+strong signal or a noise-floor shift dominates a frame. Added `zero`
+(-0.5..+0.5, shifts the black point) and `gain` (0.2..5.0, contrast
+multiplier) fields applied on top of the auto-ranged value in
+`redrawBitmap()`'s existing `heatColor((v-min)/(max-min))` step, plus
+`clear()` (resets the scrolling history, wired to also fire on a Band
+change). Two `SeekBar`s + a Clear button sit directly under the
+waterfall strip in both layouts. Deliberately scoped down from the
+real `widegraph.ui`'s full control set (palette, 2D spectrum, start
+frequency/zoom, flatten, smoothing) -- out of scope for now, not
+forgotten.
+
+**Verified live on the test phone**: Settings > Radio's search finds
+rigs across the full 334-entry list by substring; the Band spinner
+sits under Band Activity and updates its frequency readout
+immediately (confirmed 40m -> "7.074 MHz"); real FT8 decodes flow into
+Band Activity while all of this is exercised; the gain slider visibly
+changes the waterfall's color saturation. Not yet verified: an actual
+CAT retune against real hardware (same gap as the section above --
+no rig was plugged in this session).
 
 ## Verification methodology
 

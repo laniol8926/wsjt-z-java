@@ -58,6 +58,8 @@ final class StationSettings {
     private static final String KEY_HIGHLIGHT_DX = "highlight_dx";
     private static final String KEY_MONITOR_LAST_USED = "monitor_last_used";
     private static final String KEY_LAST_MONITORED_FREQUENCY_HZ = "last_monitored_frequency_hz";
+    private static final String KEY_LAST_BAND = "last_band";
+    private static final String KEY_HAMLIB_MODEL_ID = "hamlib_model_id";
     private static final String KEY_QUICK_CALL = "quick_call";
     private static final String KEY_DISABLE_TX_ON_73 = "disable_tx_on_73";
     private static final String KEY_FORCE_CALL_1ST = "force_call_1st";
@@ -73,9 +75,8 @@ final class StationSettings {
     static final int RIG_PROTOCOL_NONE = -1;
     static final int RIG_PROTOCOL_YAESU_FT817 = 0;
     static final int RIG_PROTOCOL_KENWOOD = 1;
-    static final int RIG_PROTOCOL_HAMLIB_FT817 = 2;
-    static final int RIG_PROTOCOL_HAMLIB_TS480 = 3;
-    static final int RIG_PROTOCOL_HAMLIB_MCHFQRP = 4;
+    /** Real Hamlib, for whichever specific rig model {@link #hamlibModelId} names -- not a fixed choice, see RigManager.listHamlibRigs(). */
+    static final int RIG_PROTOCOL_HAMLIB = 2;
     static final int DEFAULT_RIG_BAUD_RATE = 38400;
     static final int DEFAULT_RIG_POLL_INTERVAL_SECONDS = 8;
 
@@ -433,6 +434,24 @@ final class StationSettings {
 
     static void setLastMonitoredFrequencyHz(Context context, int hz) {
         prefs(context).edit().putInt(KEY_LAST_MONITORED_FREQUENCY_HZ, hz).apply();
+    }
+
+    /** The Band spinner's last selection (a {@link Band} enum name), empty string if none chosen yet this install. */
+    static String lastBand(Context context) {
+        return prefs(context).getString(KEY_LAST_BAND, "");
+    }
+
+    static void setLastBand(Context context, String bandName) {
+        prefs(context).edit().putString(KEY_LAST_BAND, bandName).apply();
+    }
+
+    /** Which Hamlib rig (a {@code RIG_MODEL_*} id) the Radio tab's search picked, -1 if none chosen yet. */
+    static int hamlibModelId(Context context) {
+        return prefs(context).getInt(KEY_HAMLIB_MODEL_ID, -1);
+    }
+
+    static void setHamlibModelId(Context context, int modelId) {
+        prefs(context).edit().putInt(KEY_HAMLIB_MODEL_ID, modelId).apply();
     }
 
     /** Real app default: false (Configuration::quick_call_, "QuickCall" setting) -- double-clicking a call also arms Tx. */

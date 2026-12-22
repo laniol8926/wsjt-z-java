@@ -40,7 +40,8 @@ import java.util.concurrent.Executors;
  * transmission.
  */
 public final class RigManager {
-    public enum ProtocolType { YAESU_FT817, KENWOOD, HAMLIB_FT817, HAMLIB_TS480, HAMLIB_MCHFQRP }
+    /** HAMLIB carries whichever {@code RIG_MODEL_*} id the user picked from {@link #listHamlibRigs}, not a fixed choice -- see {@link #connect}. */
+    public enum ProtocolType { YAESU_FT817, KENWOOD, HAMLIB }
 
     private static final String ACTION_USB_PERMISSION = "com.wsjtz.android.rig.USB_PERMISSION";
     private static final long PTT_TEST_KEY_DOWN_MS = 1000;
@@ -59,6 +60,41 @@ public final class RigManager {
             this.device = device;
             this.label = label;
         }
+    }
+
+    /** One entry from Hamlib's own rig registry -- every backend it was built with, not a hand-picked subset. */
+    public static final class HamlibRigInfo {
+        public final int modelId;
+        public final String label;
+
+        HamlibRigInfo(int modelId, String label) {
+            this.modelId = modelId;
+            this.label = label;
+        }
+    }
+
+    /**
+     * Every rig Hamlib itself knows about (~300+), straight from
+     * {@code rig_list_foreach} -- deliberately not a curated subset, so a
+     * rig this project's own two authors never anticipated still shows up
+     * here. Safe to call repeatedly / without a live connection; loads the
+     * native lib and Hamlib's backend registry on first call.
+     */
+    public static List<HamlibRigInfo> listHamlibRigs() {
+        List<HamlibRigInfo> result = new ArrayList<>();
+        for (String entry : HamlibNative.nativeListRigs()) {
+            int sep = entry.indexOf('|');
+            if (sep < 0) {
+                continue;
+            }
+            try {
+                int id = Integer.parseInt(entry.substring(0, sep));
+                result.add(new HamlibRigInfo(id, entry.substring(sep + 1)));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        result.sort((a, b) -> a.label.compareToIgnoreCase(b.label));
+        return result;
     }
 
     private final Context appContext;
@@ -93,20 +129,25 @@ public final class RigManager {
     }
 
     public void connect(UsbDevice device, ProtocolType protocolType, int baudRate, ResultCallback<Void> callback) {
+        connect(device, protocolType, baudRate, 0, callback);
+    }
+
+    /** @param hamlibModelId one of {@link #listHamlibRigs}'s {@code modelId}s -- ignored unless {@code protocolType} is {@link ProtocolType#HAMLIB}. */
+    public void connect(UsbDevice device, ProtocolType protocolType, int baudRate, int hamlibModelId, ResultCallback<Void> callback) {
         UsbSerialDriver driver = UsbSerialProber.getDefaultProber().probeDevice(device);
         if (driver == null) {
             callback.onError("No USB serial driver recognizes this device");
             return;
         }
         if (usbManager.hasPermission(device)) {
-            openAndConnect(driver, protocolType, baudRate, callback);
+            openAndConnect(driver, protocolType, baudRate, hamlibModelId, callback);
         } else {
-            requestPermissionThenConnect(device, driver, protocolType, baudRate, callback);
+            requestPermissionThenConnect(device, driver, protocolType, baudRate, hamlibModelId, callback);
         }
     }
 
     private void requestPermissionThenConnect(UsbDevice device, UsbSerialDriver driver,
-            ProtocolType protocolType, int baudRate, ResultCallback<Void> callback) {
+            ProtocolType protocolType, int baudRate, int hamlibModelId, ResultCallback<Void> callback) {
         PendingIntent permissionIntent = PendingIntent.getBroadcast(
                 appContext, 0, new Intent(ACTION_USB_PERMISSION), PendingIntent.FLAG_MUTABLE);
         BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -114,7 +155,7 @@ public final class RigManager {
             public void onReceive(Context context, Intent intent) {
                 appContext.unregisterReceiver(this);
                 if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
-                    openAndConnect(driver, protocolType, baudRate, callback);
+                    openAndConnect(driver, protocolType, baudRate, hamlibModelId, callback);
                 } else {
                     callback.onError("USB permission denied");
                 }
@@ -126,7 +167,7 @@ public final class RigManager {
     }
 
     private void openAndConnect(UsbSerialDriver driver, ProtocolType protocolType, int baudRate,
-            ResultCallback<Void> callback) {
+            int hamlibModelId, ResultCallback<Void> callback) {
         ioExecutor.execute(() -> {
             try {
                 UsbDeviceConnection connection = usbManager.openDevice(driver.getDevice());
@@ -145,14 +186,8 @@ public final class RigManager {
                     case KENWOOD:
                         protocol = new KenwoodProtocol(new UsbSerialRigIo(port));
                         break;
-                    case HAMLIB_FT817:
-                        protocol = new HamlibRigProtocol(HamlibNative.RIG_MODEL_FT817, port);
-                        break;
-                    case HAMLIB_TS480:
-                        protocol = new HamlibRigProtocol(HamlibNative.RIG_MODEL_TS480, port);
-                        break;
-                    case HAMLIB_MCHFQRP:
-                        protocol = new HamlibRigProtocol(HamlibNative.RIG_MODEL_MCHFQRP, port);
+                    case HAMLIB:
+                        protocol = new HamlibRigProtocol(hamlibModelId, port);
                         break;
                 }
                 postResult(callback, null);
@@ -180,6 +215,23 @@ public final class RigManager {
                 openPort = null;
             }
             protocol = null;
+        });
+    }
+
+    /** Retunes the rig's dial frequency (e.g. on a Band change) -- a no-op from the caller's perspective when no rig is connected, same "proceed audio-only" treatment as {@link #setPttForTx}. */
+    public void setFrequencyAsync(long hz, ResultCallback<Void> callback) {
+        RigProtocol current = protocol;
+        if (current == null) {
+            callback.onError("Not connected");
+            return;
+        }
+        ioExecutor.execute(() -> {
+            try {
+                current.setFrequencyHz(hz);
+                postResult(callback, null);
+            } catch (IOException e) {
+                postError(callback, "Set frequency failed: " + e.getMessage());
+            }
         });
     }
 

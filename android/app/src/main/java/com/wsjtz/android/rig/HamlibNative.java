@@ -3,28 +3,24 @@ package com.wsjtz.android.rig;
 /**
  * Thin JNI wrapper over real Hamlib 4.7.2 (cross-compiled separately; see
  * android/app/src/main/cpp/hamlib_jni.c and android/app/src/main/cpp/hamlib/
- * for the prebuilt static lib + headers this was built against). Model
- * numbers are Hamlib's own {@code RIG_MAKE_MODEL(backend, model)} values,
- * computed by hand from include/hamlib/riglist.h since nothing exposes them
- * to Java directly: {@code RIG_MAKE_MODEL(a,b) = 1000*a + b}, with
- * {@code RIG_YAESU=1} and {@code RIG_KENWOOD=2}.
+ * for the prebuilt static lib + headers this was built against).
+ *
+ * <p>Model numbers aren't hand-picked here -- {@link #nativeListRigs} asks
+ * Hamlib's own {@code rig_list_foreach} for every backend it was actually
+ * built with (~300+), so the full catalog shows up in Settings rather than
+ * whichever few this project's own authors anticipated (the mcHF/RS-978's
+ * dedicated "M0NKA mcHF QRP" entry, the QMX, or anything else).
  */
 final class HamlibNative {
     static {
         System.loadLibrary("hamlib_jni");
     }
 
-    /** RIG_MODEL_FT817 -- the generic FT-817 backend. Not what the mcHF/RS-978 actually wants (see RIG_MODEL_MCHFQRP); kept as a fallback for genuine FT-817/FT-818 rigs. */
-    static final int RIG_MODEL_FT817 = 1000 * 1 + 20;
-
-    /** RIG_MODEL_MCHFQRP ("mcHF QRP" / mfg "M0NKA") -- the real, dedicated mcHF/RS-978 backend, confirmed from Hamlib's own rigs/yaesu/ft847.c: it speaks FT-847 CAT framing throughout (set_freq/set_mode/set_ptt/get_ptt are all ft847_*), not FT-817 -- this is the model the user's own real desktop WSJT-Z/Hamlib setup actually selects. */
-    static final int RIG_MODEL_MCHFQRP = 1000 * 1 + 45;
-
-    /** RIG_MODEL_TS480 -- the generic Kenwood TS-480 backend; Hamlib 4.7.2's release tarball has no dedicated QMX backend (rigs/kenwood/qmx.c exists only in a newer, unreleased git checkout). */
-    static final int RIG_MODEL_TS480 = 1000 * 2 + 28;
-
     private HamlibNative() {
     }
+
+    /** Every registered rig as {@code "<RIG_MODEL_id>|<mfg> <model_name>"} strings -- see {@link RigManager#listHamlibRigs}, which is the public entry point for this. */
+    static native String[] nativeListRigs();
 
     /** Returns an opaque RIG* handle (0 on failure). Blocks on the TCP connect + rig_open()'s handshake -- call off the main thread. */
     static native long nativeOpen(int model, String host, int port);
