@@ -14,8 +14,11 @@ final class HamlibNative {
         System.loadLibrary("hamlib_jni");
     }
 
-    /** RIG_MODEL_FT817 -- the generic FT-817 backend; also what the mcHF/RS-978 uses, there being no dedicated clone-specific backend in Hamlib. */
+    /** RIG_MODEL_FT817 -- the generic FT-817 backend. Not what the mcHF/RS-978 actually wants (see RIG_MODEL_MCHFQRP); kept as a fallback for genuine FT-817/FT-818 rigs. */
     static final int RIG_MODEL_FT817 = 1000 * 1 + 20;
+
+    /** RIG_MODEL_MCHFQRP ("mcHF QRP" / mfg "M0NKA") -- the real, dedicated mcHF/RS-978 backend, confirmed from Hamlib's own rigs/yaesu/ft847.c: it speaks FT-847 CAT framing throughout (set_freq/set_mode/set_ptt/get_ptt are all ft847_*), not FT-817 -- this is the model the user's own real desktop WSJT-Z/Hamlib setup actually selects. */
+    static final int RIG_MODEL_MCHFQRP = 1000 * 1 + 45;
 
     /** RIG_MODEL_TS480 -- the generic Kenwood TS-480 backend; Hamlib 4.7.2's release tarball has no dedicated QMX backend (rigs/kenwood/qmx.c exists only in a newer, unreleased git checkout). */
     static final int RIG_MODEL_TS480 = 1000 * 2 + 28;

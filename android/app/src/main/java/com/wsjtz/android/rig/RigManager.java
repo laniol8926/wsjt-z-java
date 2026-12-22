@@ -40,7 +40,7 @@ import java.util.concurrent.Executors;
  * transmission.
  */
 public final class RigManager {
-    public enum ProtocolType { YAESU_FT817, KENWOOD, HAMLIB_FT817, HAMLIB_TS480 }
+    public enum ProtocolType { YAESU_FT817, KENWOOD, HAMLIB_FT817, HAMLIB_TS480, HAMLIB_MCHFQRP }
 
     private static final String ACTION_USB_PERMISSION = "com.wsjtz.android.rig.USB_PERMISSION";
     private static final long PTT_TEST_KEY_DOWN_MS = 1000;
@@ -150,6 +150,9 @@ public final class RigManager {
                         break;
                     case HAMLIB_TS480:
                         protocol = new HamlibRigProtocol(HamlibNative.RIG_MODEL_TS480, port);
+                        break;
+                    case HAMLIB_MCHFQRP:
+                        protocol = new HamlibRigProtocol(HamlibNative.RIG_MODEL_MCHFQRP, port);
                         break;
                 }
                 postResult(callback, null);

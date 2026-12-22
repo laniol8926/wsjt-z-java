@@ -1465,17 +1465,38 @@ exceptions in logcat either time.
 The user asked for real Hamlib specifically (not more hand-rolled
 protocol fixes), to get the QMX working and because Hamlib's own
 FT-817 backend has quirk-handling this port's hand-rolled
-`YaesuFt817Protocol` doesn't. One correction to the user's own
-framing first: **Hamlib has no dedicated "M0NKA MCHF QRP" backend** --
-checked exhaustively (`rigs/rs/` is Rohde & Schwarz gear, a pure
-naming coincidence; `rigs/kit/`, `rigs/ats-mini/`, `rigs/guohetec/`
-don't have it either). The mcHF/RS-978 is handled entirely by the
-**generic FT-817 backend** (`RIG_MODEL_FT817`), which carries the
-real payoff anyway: `ft817_set_ptt` resends the key command and
-re-verifies the radio's actual reported TX status, up to 6 attempts
-with 100ms delays, specifically (per Hamlib's own source comment)
-because "slower rigs cloning FT817 protocol (e.g. MCHF)" need it --
-exactly the retry logic this port's one-shot implementation lacks.
+`YaesuFt817Protocol` doesn't. This session initially (wrongly) told
+the user Hamlib had no dedicated mcHF backend, based on an incomplete
+search (`rigs/rs/`, `rigs/kit/`, `rigs/ats-mini/`, `rigs/guohetec/`
+were all checked and are red herrings, but the actual match was
+missed). **The user corrected this directly, with a screenshot of
+their own real desktop WSJT-Z Settings > Radio dialog**, which shows
+a Rig dropdown entry reading "M0NKA mcHF QRP" and a Hamlib version
+footer ("In use: Hamlib 4.7.1 ..."), i.e. their own already-working
+setup uses exactly this dedicated model. A tree-wide case-insensitive
+grep for "mchf"/"M0NKA" (not run the first time) found it immediately:
+`rigs/yaesu/ft847.c` defines `mchfqrp_caps` (`RIG_MODEL_MCHFQRP`,
+`model_name = "mcHF QRP"`, `mfg_name = "M0NKA"`), registered from
+`rigs/yaesu/yaesu.c`. **The significant part: this backend's
+`set_freq`/`get_freq`/`set_mode`/`get_mode`/`set_ptt`/`get_ptt` are
+all `ft847_*` functions -- real FT-847 CAT framing, not FT-817** --
+confirmed by reading `ft847_set_ptt` itself (`FT_847_NATIVE_CAT_PTT_ON`/
+`OFF` opcodes, a different command table from FT-817's). This is
+likely the actual, concrete reason this port's hand-rolled
+`YaesuFt817Protocol` (which only ever sent FT-817-framed bytes) never
+keyed the user's radio -- it was speaking the wrong CAT dialect
+entirely, not almost-right-but-missing-a-retry-loop as first assumed.
+`RIG_MODEL_MCHFQRP` is now wired in as its own Settings option (see
+below) so Android can use the exact same backend the user's desktop
+already does. The generic FT-817 backend (`RIG_MODEL_FT817`) is kept
+too, as a fallback for genuine FT-817/FT-818 rigs or other FT-817
+clones -- its own value is real but different: `ft817_set_ptt` resends
+the key command and re-verifies the radio's actual reported TX status,
+up to 6 attempts with 100ms delays, specifically (per Hamlib's own
+source comment) because "slower rigs cloning FT817 protocol (e.g.
+MCHF)" need it -- i.e. Hamlib itself hedges with *two* different
+approaches to mcHF-type clones, and the dedicated one is confirmed
+correct for this user's exact hardware.
 
 **This build target is Hamlib 4.7.2's release tarball specifically
 (what the user named), and that version has no QMX-specific backend**
@@ -1532,16 +1553,19 @@ what *decodes* the bytes changes.
   by Gradle's APK packaging -- no CMake/NDK build wiring needed in
   Gradle at all.
 - `HamlibNative` (Java): thin native-method declarations +
-  hand-computed `RIG_MODEL_FT817`/`RIG_MODEL_TS480` constants (Hamlib
-  doesn't expose these to anything outside its own C headers).
+  hand-computed `RIG_MODEL_MCHFQRP`/`RIG_MODEL_FT817`/`RIG_MODEL_TS480`
+  constants (Hamlib doesn't expose these to anything outside its own
+  C headers).
 - `HamlibRigProtocol implements RigProtocol`: owns the loopback
   bridge and the native `RIG*` handle; `RigProtocol` gained a default
   no-op `close()` so `RigManager.disconnect()` can tear this down
   (the hand-rolled protocols don't need it).
-- Settings > Radio gained two more options alongside the existing
-  Yaesu/Kenwood hand-rolled ones: "Hamlib: FT-817" and "Hamlib:
-  Kenwood TS-480 family" -- existing working rigs aren't forced onto
-  the new path.
+- Settings > Radio gained three more options alongside the existing
+  Yaesu/Kenwood hand-rolled ones: "Hamlib: M0NKA mcHF QRP" (the real
+  mcHF/RS-978 backend -- the one to actually pick for that rig),
+  "Hamlib: generic FT-817" (fallback for true FT-817/FT-818 or other
+  clones), and "Hamlib: Kenwood TS-480 family" -- existing working
+  rigs aren't forced onto the new path.
 
 **Verified so far**: the full chain builds -- cross-compiled
 `libhamlib.a`, the JNI shim linking against it, the Java wiring, and

@@ -75,6 +75,7 @@ final class StationSettings {
     static final int RIG_PROTOCOL_KENWOOD = 1;
     static final int RIG_PROTOCOL_HAMLIB_FT817 = 2;
     static final int RIG_PROTOCOL_HAMLIB_TS480 = 3;
+    static final int RIG_PROTOCOL_HAMLIB_MCHFQRP = 4;
     static final int DEFAULT_RIG_BAUD_RATE = 38400;
     static final int DEFAULT_RIG_POLL_INTERVAL_SECONDS = 8;
 

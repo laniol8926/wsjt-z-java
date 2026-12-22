@@ -249,9 +249,14 @@ public final class SettingsActivity extends AppCompatActivity {
         kenwoodOption.setText("Kenwood TS-480 CAT (QMX, (tr)uSDX)");
         rigTypeGroup.addView(kenwoodOption);
 
+        RadioButton hamlibMchfOption = new RadioButton(this);
+        hamlibMchfOption.setId(View.generateViewId());
+        hamlibMchfOption.setText("Hamlib: M0NKA mcHF QRP (real FT-847 CAT -- mcHF/RS-978)");
+        rigTypeGroup.addView(hamlibMchfOption);
+
         RadioButton hamlibYaesuOption = new RadioButton(this);
         hamlibYaesuOption.setId(View.generateViewId());
-        hamlibYaesuOption.setText("Hamlib: FT-817 (mcHF/RS-978, FT-857D)");
+        hamlibYaesuOption.setText("Hamlib: generic FT-817 (FT-857D, or mcHF clones that aren't M0NKA)");
         rigTypeGroup.addView(hamlibYaesuOption);
 
         RadioButton hamlibKenwoodOption = new RadioButton(this);
@@ -259,8 +264,10 @@ public final class SettingsActivity extends AppCompatActivity {
         hamlibKenwoodOption.setText("Hamlib: Kenwood TS-480 family (QMX, (tr)uSDX)");
         rigTypeGroup.addView(hamlibKenwoodOption);
         addNote(page, "The Hamlib options route CAT through real Hamlib 4.7.2 instead of this "
-                + "project's own hand-rolled command sets -- Hamlib's FT-817 backend retries "
-                + "key+verify specifically for slower clones like the mcHF/RS-978. Hamlib 4.7.2's "
+                + "project's own hand-rolled command sets. For the mcHF/RS-978, pick \"M0NKA mcHF "
+                + "QRP\" specifically -- confirmed from Hamlib's own source that this dedicated "
+                + "backend speaks FT-847 CAT framing throughout, not FT-817, which is likely why "
+                + "this project's hand-rolled FT-817 commands never keyed it. Hamlib 4.7.2's "
                 + "release has no QMX-specific backend yet (only in a newer, unreleased git "
                 + "checkout), so its Kenwood option is the same generic TS-480 family as above.");
 
@@ -268,6 +275,7 @@ public final class SettingsActivity extends AppCompatActivity {
         noneOption.setChecked(storedProtocol == StationSettings.RIG_PROTOCOL_NONE);
         yaesuOption.setChecked(storedProtocol == StationSettings.RIG_PROTOCOL_YAESU_FT817);
         kenwoodOption.setChecked(storedProtocol == StationSettings.RIG_PROTOCOL_KENWOOD);
+        hamlibMchfOption.setChecked(storedProtocol == StationSettings.RIG_PROTOCOL_HAMLIB_MCHFQRP);
         hamlibYaesuOption.setChecked(storedProtocol == StationSettings.RIG_PROTOCOL_HAMLIB_FT817);
         hamlibKenwoodOption.setChecked(storedProtocol == StationSettings.RIG_PROTOCOL_HAMLIB_TS480);
 
@@ -277,6 +285,8 @@ public final class SettingsActivity extends AppCompatActivity {
                 protocol = StationSettings.RIG_PROTOCOL_YAESU_FT817;
             } else if (checkedId == kenwoodOption.getId()) {
                 protocol = StationSettings.RIG_PROTOCOL_KENWOOD;
+            } else if (checkedId == hamlibMchfOption.getId()) {
+                protocol = StationSettings.RIG_PROTOCOL_HAMLIB_MCHFQRP;
             } else if (checkedId == hamlibYaesuOption.getId()) {
                 protocol = StationSettings.RIG_PROTOCOL_HAMLIB_FT817;
             } else if (checkedId == hamlibKenwoodOption.getId()) {
@@ -399,6 +409,8 @@ public final class SettingsActivity extends AppCompatActivity {
         RigManager.ProtocolType protocolType;
         if (protocolSetting == StationSettings.RIG_PROTOCOL_YAESU_FT817) {
             protocolType = RigManager.ProtocolType.YAESU_FT817;
+        } else if (protocolSetting == StationSettings.RIG_PROTOCOL_HAMLIB_MCHFQRP) {
+            protocolType = RigManager.ProtocolType.HAMLIB_MCHFQRP;
         } else if (protocolSetting == StationSettings.RIG_PROTOCOL_HAMLIB_FT817) {
             protocolType = RigManager.ProtocolType.HAMLIB_FT817;
         } else if (protocolSetting == StationSettings.RIG_PROTOCOL_HAMLIB_TS480) {
