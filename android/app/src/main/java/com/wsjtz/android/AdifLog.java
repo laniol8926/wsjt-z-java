@@ -4,6 +4,7 @@ import android.content.ContentResolver;
 import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
@@ -66,7 +67,30 @@ final class AdifLog {
     // (including ones re-exported from other loggers) vary on both.
     private static final Pattern FIELD = Pattern.compile("<(\\w+):(\\d+)(?::[^>]*)?>");
 
+    // MediaStore's by-name query only ever returns rows this app itself
+    // created (scoped storage hides other apps'/adb's own rows from a query
+    // even though MediaStore still sees them well enough to auto-rename a
+    // colliding insert) -- so a stray same-named file dropped in Downloads by
+    // anything other than this app (e.g. an earlier "adb push" of a real log
+    // for testing) permanently shadows the canonical name: every find-or-
+    // create call below would otherwise re-query, fail to find it, and
+    // silently create a fresh "wsjtx_log_android (N).adi" every single time.
+    // Remembering the URI this app itself successfully created/found once
+    // sidesteps that: every later call reuses the exact same row directly,
+    // without ever re-querying by name.
+    private static final String PREFS_NAME = "adif_log";
+    private static final String KEY_URI = "uri";
+
     private AdifLog() {}
+
+    private static Uri rememberedUri(Context context) {
+        String stored = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_URI, null);
+        return stored == null ? null : Uri.parse(stored);
+    }
+
+    private static void rememberUri(Context context, Uri uri) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_URI, uri.toString()).apply();
+    }
 
     static List<Qso> readAll(Context context) {
         List<Qso> qsos = new ArrayList<>();
@@ -175,10 +199,22 @@ final class AdifLog {
 
     private static byte[] readAllBytes(Context context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            Uri remembered = rememberedUri(context);
+            if (remembered != null) {
+                try (InputStream in = context.getContentResolver().openInputStream(remembered)) {
+                    if (in != null) {
+                        return readAllBytes(in);
+                    }
+                } catch (IOException e) {
+                    // Fall through: the remembered row is gone (e.g. the file was
+                    // deleted from outside this app) -- re-resolve it below.
+                }
+            }
             Uri uri = findMediaStoreEntry(context);
             if (uri == null) {
                 return null;
             }
+            rememberUri(context, uri);
             try (InputStream in = context.getContentResolver().openInputStream(uri)) {
                 return in == null ? null : readAllBytes(in);
             } catch (IOException e) {
@@ -199,11 +235,23 @@ final class AdifLog {
     private static void appendRaw(Context context, byte[] recordBytes) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ContentResolver resolver = context.getContentResolver();
-            Uri uri = findMediaStoreEntry(context);
+            Uri uri = rememberedUri(context);
+            if (uri != null) {
+                try (OutputStream out = resolver.openOutputStream(uri, "wa")) {
+                    if (out != null) {
+                        out.write(recordBytes);
+                        return;
+                    }
+                } catch (IOException e) {
+                    // Fall through: re-resolve/re-create below, same as a null uri.
+                }
+            }
+            uri = findMediaStoreEntry(context);
             boolean needsHeader = uri == null;
             if (uri == null) {
                 uri = createMediaStoreEntry(context);
             }
+            rememberUri(context, uri);
             try (OutputStream out = resolver.openOutputStream(uri, needsHeader ? "w" : "wa")) {
                 if (out == null) {
                     throw new IOException("Could not open " + uri);
@@ -233,10 +281,22 @@ final class AdifLog {
     private static void writeRaw(Context context, byte[] bytes) throws IOException {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ContentResolver resolver = context.getContentResolver();
-            Uri uri = findMediaStoreEntry(context);
+            Uri uri = rememberedUri(context);
+            if (uri != null) {
+                try (OutputStream out = resolver.openOutputStream(uri, "w")) {
+                    if (out != null) {
+                        out.write(bytes);
+                        return;
+                    }
+                } catch (IOException e) {
+                    // Fall through: re-resolve/re-create below, same as a null uri.
+                }
+            }
+            uri = findMediaStoreEntry(context);
             if (uri == null) {
                 uri = createMediaStoreEntry(context);
             }
+            rememberUri(context, uri);
             try (OutputStream out = resolver.openOutputStream(uri, "w")) {
                 if (out == null) {
                     throw new IOException("Could not open " + uri);

@@ -12,6 +12,29 @@
         android:background="?attr/colorPrimary"
         app:title="@string/app_name" />
 
+    <!-- View > Waterfall: real app's WideGraph, condensed into one strip
+         (there's no room for a second window on a phone), placed where the
+         real app's own main window shows it: at the top, above Band
+         Activity. Hidden unless toggled on, same as Mini hides pwrRow/
+         qsoTabs below. -->
+    <LinearLayout
+        android:id="@+id/waterfallContainer"
+        android:orientation="vertical"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+        <TextView
+            android:id="@+id/waterfallFreqLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:paddingStart="5dp"
+            android:textSize="11sp" />
+        <com.wsjtz.android.WaterfallView
+            android:id="@+id/waterfallView"
+            android:layout_width="match_parent"
+            android:layout_height="140dp" />
+    </LinearLayout>
+
     <!-- decodes_splitter equivalent: Band Activity above Rx Frequency,
          stacked (not side-by-side like the desktop) since a phone's width
          can't show both decode panes' full column layout at once. Weight
@@ -172,27 +195,6 @@
             </LinearLayout>
         </LinearLayout>
     </ScrollView>
-
-    <!-- View > Waterfall: real app's WideGraph, condensed into one strip
-         (there's no room for a second window on a phone). Hidden unless
-         toggled on, same as Mini hides pwrRow/qsoTabs above. -->
-    <LinearLayout
-        android:id="@+id/waterfallContainer"
-        android:orientation="vertical"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content">
-        <TextView
-            android:id="@+id/waterfallFreqLabel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:paddingStart="5dp"
-            android:textSize="11sp" />
-        <com.wsjtz.android.WaterfallView
-            android:id="@+id/waterfallView"
-            android:layout_width="match_parent"
-            android:layout_height="140dp" />
-    </LinearLayout>
 
     <!-- Bottom control row - mirrors the real app's own bottom button row
          (CQ only, Log QSO, Stop, Monitor, Erase, Decode, Enable Tx, Halt Tx,

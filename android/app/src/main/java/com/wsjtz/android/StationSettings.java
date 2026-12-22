@@ -45,6 +45,8 @@ final class StationSettings {
     private static final String KEY_SHOW_BEARING = "show_bearing";
     private static final String KEY_MILES = "miles";
     private static final String KEY_SINGLE_DECODE = "single_decode";
+    private static final String KEY_SHOW_DXCC = "show_dxcc";
+    private static final String KEY_PRINCIPAL_PREFIX = "principal_prefix";
     private static final String KEY_WATERFALL_VISIBLE = "waterfall_visible";
     private static final String KEY_IGNORE_LIST_RESET_MINUTES = "ignore_list_reset_minutes";
     private static final String KEY_IGNORE_LIST_LAST_RESET = "ignore_list_last_reset";
@@ -304,6 +306,24 @@ final class StationSettings {
 
     static void setSingleDecode(Context context, boolean value) {
         prefs(context).edit().putBoolean(KEY_SINGLE_DECODE, value).apply();
+    }
+
+    /** Real app default: false (Configuration::show_DXCC_, "ShowDXCC" setting). */
+    static boolean showDxcc(Context context) {
+        return prefs(context).getBoolean(KEY_SHOW_DXCC, false);
+    }
+
+    static void setShowDxcc(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_SHOW_DXCC, value).apply();
+    }
+
+    /** Real app default: false (Configuration::bPrincipalPrefix_, "PrincipalPrefix" setting). */
+    static boolean principalPrefix(Context context) {
+        return prefs(context).getBoolean(KEY_PRINCIPAL_PREFIX, false);
+    }
+
+    static void setPrincipalPrefix(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_PRINCIPAL_PREFIX, value).apply();
     }
 
     /** View > Waterfall visibility, mirroring the Menus/Mini checkboxes' own persistence. */

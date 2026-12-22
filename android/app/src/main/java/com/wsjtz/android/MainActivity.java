@@ -120,6 +120,12 @@ public final class MainActivity extends AppCompatActivity {
     // Built from AdifLog.readAll() -- Settings/Colors' New Call/New Grid/Worked B4 highlighting.
     private final Set<String> workedCalls = new HashSet<>();
     private final Set<String> workedGrids = new HashSet<>();
+    // Built alongside workedCalls -- Settings/General's "Show DXCC, grid, and
+    // worked-before status": DXCC entity names already in the log, keyed by
+    // CtyDatabase.lookup()'s own entity_name (this port has no per-band/mode
+    // log fields, so "worked before" here means "ever", not "on this band").
+    private final Set<String> workedCountries = new HashSet<>();
+    private CtyDatabase ctyDatabase;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -295,12 +301,20 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void refreshWorkedIndex() {
+        if (ctyDatabase == null) {
+            ctyDatabase = CtyDatabase.get(this);
+        }
         workedCalls.clear();
         workedGrids.clear();
+        workedCountries.clear();
         for (AdifLog.Qso qso : AdifLog.readAll(this)) {
             workedCalls.add(qso.call);
             if (!qso.grid.isEmpty()) {
                 workedGrids.add(qso.grid);
+            }
+            String entityName = ctyDatabase.lookup(qso.call).entityName;
+            if (!entityName.isEmpty()) {
+                workedCountries.add(entityName);
             }
         }
     }
@@ -452,6 +466,8 @@ public final class MainActivity extends AppCompatActivity {
         boolean showDistance = StationSettings.showDistance(this);
         boolean showBearing = StationSettings.showBearing(this);
         boolean miles = StationSettings.miles(this);
+        boolean showDxcc = StationSettings.showDxcc(this);
+        boolean principalPrefix = StationSettings.principalPrefix(this);
 
         SpannableStringBuilder sb = new SpannableStringBuilder();
         String lastHhmmss = null;
@@ -461,6 +477,7 @@ public final class MainActivity extends AppCompatActivity {
             }
             int lineStart = sb.length();
             sb.append(d.formatLine());
+            String call = extractCallsign(d.message, myCall);
             // Real app (mainwindow.cpp): distance/bearing to the decoded station is
             // its own column, independent of the Filtering-gated highlight colors
             // below -- computed from our own grid and whatever grid the decode
@@ -471,6 +488,21 @@ public final class MainActivity extends AppCompatActivity {
                     String distance = GridLocator.format(myGrid, theirGrid, showDistance, showBearing, miles);
                     if (!distance.isEmpty()) {
                         sb.append("  ").append(distance);
+                    }
+                }
+            }
+            // Real app (widgets/displaytext.cpp's appendWorkedB4): DXCC entity name
+            // (or principal prefix) plus a worked-before marker, its own column
+            // alongside distance/bearing above -- same CtyDatabase.lookup() this
+            // port also uses to build workedCountries from the ADIF log.
+            if (showDxcc && call != null) {
+                CtyDatabase.Record entity = ctyDatabase.lookup(call);
+                if (!entity.entityName.isEmpty()) {
+                    String label = principalPrefix ? entity.primaryPrefix : entity.entityName;
+                    boolean countryB4 = workedCountries.contains(entity.entityName);
+                    sb.append("  ").append(label);
+                    if (countryB4) {
+                        sb.append(" (B4)");
                     }
                 }
             }
@@ -485,7 +517,6 @@ public final class MainActivity extends AppCompatActivity {
             // classification when the Filtering checkbox (cb_filtering) is
             // unchecked -- so without Filtering on, nothing is colored at all.
             if (filteringEnabled) {
-                String call = extractCallsign(d.message, myCall);
                 if (call != null) {
                     boolean newCall = !workedCalls.contains(call);
                     String grid = extractGrid(d.message);

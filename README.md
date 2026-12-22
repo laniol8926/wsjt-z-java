@@ -1153,9 +1153,114 @@ the Settings `.ui` files), not guessed from screenshots alone:
   pairs across every app, not just this one, and silently renames a
   colliding insert by changing the existing row's actual stored
   display name, which would make this app's own next find-or-create
-  silently miss it and create yet another copy; picking a name a
-  user's own reference copy wouldn't collide with avoids that bug
-  class entirely rather than working around it after the fact.
+  silently miss it and create yet another copy. Picking a distinct name
+  turned out *not* to fully avoid that bug class, as later testing
+  against a real 326-QSO log found — see below.
+
+**Phase 19 continued — Filtering, Band Activity auto-scroll, a real
+Waterfall, Single decode, a DXCC/country database, and a real AdifLog
+bug fix:**
+
+- A real "Filtering" QSO-controls tab (`cb_filtering`) now gates Colors'
+  New Call/New Grid/Worked B4 highlighting exactly like the real app's
+  own `callsignFiltered()` does (confirmed in `widgets/mainwindow.cpp`:
+  without Filtering checked, that function returns early and nothing
+  gets classified or colored at all).
+- Band Activity and Rx Frequency now auto-scroll to the newest decode
+  after every render, fixing a real usability bug reported live: the
+  panes used to stay wherever the user last scrolled, silently hiding
+  the current slot behind older history.
+- Settings/General's remaining real checkboxes were finished: "Monitor
+  off at startup" (`monitor_off_at_startup()`, suppresses the real
+  app's own auto-start-Monitor-on-launch behavior), "Show distance/
+  bearing when locator is available" and "Display distance in miles"
+  (a new `GridLocator` — Maidenhead grid to lat/lon, haversine
+  distance, initial bearing — backing the real app's own `azdist()`-
+  driven column), and "Single decode" (below). A few more were
+  investigated against the real source and correctly left as
+  documented stubs rather than guessed at: AutoGrid turned out to be
+  fed exclusively by the real app's UDP network API (an external
+  logger pushing a GPS-derived grid), not the phone's own location, so
+  it stays disabled until this port has a UDP API; IARU Region and
+  type-2-compound-callsign message generation need a frequency-by-
+  region table and a real per-QSO message-synthesis engine this port
+  doesn't have.
+- **View > Waterfall**: the real app's WideGraph, condensed into one
+  strip embedded in the main window (there's no room for a second
+  window on a phone) rather than left a disabled stub. A new
+  `WaterfallSpectrum` reuses this project's own existing `Fft`/
+  `SpectrumBaseline` building blocks (the same Nuttall window and FFT
+  size the real decode path already uses) to turn each slot's raw
+  audio into a dB-per-bin row; `WaterfallView` scrolls a 120-row
+  history through a blue-green-yellow-red heatmap and reports a tapped
+  X position back as a frequency in Hz — how you see what's active
+  across the passband and pick a clear spot to answer on, the two
+  things a waterfall is actually for. Placed at the top of the main
+  window, above Band Activity, matching where the real app's own
+  window shows it. A real bug was found and fixed while building this:
+  a never-pushed row in the scrolling history is a raw zero-filled
+  `float[]`, and real (uncalibrated) spectrum power sits nowhere near
+  that scale, so mixing the two into one min/max color range washed
+  out every real row until the whole 120-row buffer first filled
+  (noticeable as a nearly all-black strip with just one colorful row,
+  for the first ~30 minutes of FT8 use); fixed by restricting both the
+  color-range computation and the pixel-drawing loop to only the rows
+  actually pushed so far.
+- **Settings/General > Single decode**: the real app's
+  `Configuration::single_decode()` narrows the decode engine's own
+  frequency search window to roughly the Rx frequency instead of
+  scanning the whole passband (confirmed via `nexp_decode += 32` and
+  its call sites in `mainwindow.cpp`, including narrowing WideGraph's
+  own display) — ported pragmatically as a ±100 Hz window around
+  whatever frequency the Waterfall was last tapped at, passed through
+  to `Ft8BatchDecoder`/`Ft4BatchDecoder`'s own `nfa`/`nfb` bounds (also
+  now used as the real `nfqso` in the normal, non-single case too,
+  instead of a hardcoded 1500 Hz). Verified live against real mcHF
+  decodes: retargeting the Waterfall mid-session and watching decoded
+  frequencies cluster around the new target within a cycle or two
+  confirmed the narrowing is real, not just a UI label change.
+- **A real DXCC/country database**: AD1C's `cty.dat` (the exact file
+  the real app ships and parses — ~450 DXCC entities, thousands of
+  prefix/exact-callsign entries with CQ/ITU-zone and continent
+  overrides) bundled as an Android asset, backing a new `CtyDatabase`
+  that ports `logbook/AD1CCty.cpp`'s real lookup algorithm: progressively
+  shorter left-truncated prefix matching with exact-callsign overrides,
+  `Radio::effective_prefix()`'s compound-callsign handling (a home
+  call operating portable abroad resolves via the location suffix, not
+  the home call, unless that suffix is a non-prefix marker like `/P`
+  or `/QRP`), and the real KG4-length special case (Guantanamo Bay's
+  own prefix, except 2x1/2x3-length calls, which are actually mainland
+  US). Backs Settings/General's "Show DXCC, grid, and worked-before
+  status" (appends the entity name, or, with "Show principal prefix
+  instead of country name" also on, just the prefix, plus a `(B4)`
+  marker when that DXCC entity is already in the ADIF log) — the one
+  item of that checkbox group genuinely deferred all session, now
+  real.
+- **A real AdifLog bug, found by that DXCC work and fixed**: the
+  previous entry above claimed picking a distinct log filename avoided
+  `MediaStore`'s duplicate-insert renaming bug class entirely. Live
+  testing the new "worked before" `(B4)` marker against a real
+  326-QSO log proved that wrong: `MediaStore.Downloads`' by-name query
+  only ever returns rows *this app itself* created — a same-named file
+  that exists for any other reason (another app, `adb push`, an
+  earlier test) permanently shadows the canonical name, and, more
+  surprisingly, reproduced live that the app's *own* just-created row
+  wasn't reliably found by its own next by-name query either — so
+  every append was silently creating a brand-new, single-QSO
+  orphan file (`wsjtx_log_android (1).adi`, `(2).adi`, ... forever),
+  and Colors' Worked B4/New Call highlighting, plus the new DXCC `(B4)`
+  marker, were checking against effectively empty or fragmented data
+  the whole time, not the real log. Fixed at the root rather than
+  patched around the symptom: `AdifLog` now remembers the exact
+  `Uri` it successfully created or found, once, in its own
+  `SharedPreferences`, and reuses that directly on every later
+  read/append/import — never re-querying by name again once a working
+  row is known. Verified live: two sequential "Log QSO" calls after
+  the fix landed both the same file (confirmed via its real content),
+  instead of two separate ones. A real pre-existing log living outside
+  the app (as this device's did, over-shadowing the canonical name)
+  still needs one pass through "Import existing log..." to become
+  visible to the app at all, same as it always would have.
 
 ## Verification methodology
 

@@ -25,6 +25,27 @@
         android:background="?attr/colorPrimary"
         app:title="@string/app_name" />
 
+    <!-- View > Waterfall: same strip as portrait, placed where the real
+         app's own main window shows it: at the top, above Band
+         Activity/the QSO-controls columns below. -->
+    <LinearLayout
+        android:id="@+id/waterfallContainer"
+        android:orientation="vertical"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+        <TextView
+            android:id="@+id/waterfallFreqLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:paddingStart="5dp"
+            android:textSize="11sp" />
+        <com.wsjtz.android.WaterfallView
+            android:id="@+id/waterfallView"
+            android:layout_width="match_parent"
+            android:layout_height="100dp" />
+    </LinearLayout>
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -186,25 +207,6 @@
                 </LinearLayout>
             </ScrollView>
         </LinearLayout>
-    </LinearLayout>
-
-    <!-- View > Waterfall: same strip as portrait, spanning both columns above. -->
-    <LinearLayout
-        android:id="@+id/waterfallContainer"
-        android:orientation="vertical"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content">
-        <TextView
-            android:id="@+id/waterfallFreqLabel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:paddingStart="5dp"
-            android:textSize="11sp" />
-        <com.wsjtz.android.WaterfallView
-            android:id="@+id/waterfallView"
-            android:layout_width="match_parent"
-            android:layout_height="100dp" />
     </LinearLayout>
 
     <!-- Bottom control row: same full-width horizontal-scroll strip as

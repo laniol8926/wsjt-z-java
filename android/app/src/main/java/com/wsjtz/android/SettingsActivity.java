@@ -159,7 +159,7 @@ public final class SettingsActivity extends AppCompatActivity {
         addDisabledRow(page, "Message generation for type 2 compound callsign holders: Full call in Tx3");
 
         addHeader(page, "Display");
-        addNote(page, "These two affect Band Activity's real layout; the rest below need systems this port doesn't have yet (a logbook, DXCC/country lookup, a Tx path).");
+        addNote(page, "Distance/bearing/miles and DXCC/prefix affect Band Activity's real layout; \"Tx messages to Rx frequency window\" needs a Tx path this port doesn't have, and \"Highlight current DX\" needs a tracked current-QSO-partner call this port doesn't keep.");
         addCheckbox(page, "Blank line between decoding periods", StationSettings.blankLineBetweenPeriods(this),
                 checked -> StationSettings.setBlankLineBetweenPeriods(this, checked));
         addCheckbox(page, "Start new period decodes at top", StationSettings.startNewPeriodAtTop(this),
@@ -174,8 +174,10 @@ public final class SettingsActivity extends AppCompatActivity {
         addCheckbox(page, "Display distance in miles", StationSettings.miles(this),
                 checked -> StationSettings.setMiles(this, checked));
         addDisabledCheckbox(page, "Tx messages to Rx frequency window");
-        addDisabledCheckbox(page, "Show DXCC, grid, and worked-before status");
-        addDisabledCheckbox(page, "Show principal prefix instead of country name");
+        addCheckbox(page, "Show DXCC, grid, and worked-before status", StationSettings.showDxcc(this),
+                checked -> StationSettings.setShowDxcc(this, checked));
+        addCheckbox(page, "Show principal prefix instead of country name", StationSettings.principalPrefix(this),
+                checked -> StationSettings.setPrincipalPrefix(this, checked));
         addDisabledCheckbox(page, "Highlight current DX");
 
         addHeader(page, "Behavior");
