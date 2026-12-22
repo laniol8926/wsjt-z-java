@@ -3,6 +3,10 @@
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="true" />
+    <!-- Radio tab's CAT control (USB serial to a real rig). Not required -
+         USB host hardware access itself needs no manifest permission, only
+         a runtime per-device grant via UsbManager.requestPermission(). -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <!-- Only needed below API 29: AdifLog's MediaStore path (API 29+)
          needs no storage permission for files this app owns itself. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"

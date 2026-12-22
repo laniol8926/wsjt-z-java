@@ -10,6 +10,8 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // usb-serial-for-android (Radio tab's CAT control) is only published via JitPack.
+        maven { url 'https://jitpack.io' }
     }
 }
 

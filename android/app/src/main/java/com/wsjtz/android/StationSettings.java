@@ -41,6 +41,16 @@ final class StationSettings {
     private static final String KEY_HIGHLIGHT_73 = "highlight_73";
     private static final String KEY_IGNORE_LIST_RESET_MINUTES = "ignore_list_reset_minutes";
     private static final String KEY_IGNORE_LIST_LAST_RESET = "ignore_list_last_reset";
+    private static final String KEY_RIG_PROTOCOL = "rig_protocol";
+    private static final String KEY_RIG_BAUD_RATE = "rig_baud_rate";
+    private static final String KEY_RIG_POLL_INTERVAL_SECONDS = "rig_poll_interval_seconds";
+
+    /** {@link #rigProtocol}'s persisted values: matches no rig configured / {@code RigManager.ProtocolType} ordinals. */
+    static final int RIG_PROTOCOL_NONE = -1;
+    static final int RIG_PROTOCOL_YAESU_FT817 = 0;
+    static final int RIG_PROTOCOL_KENWOOD = 1;
+    static final int DEFAULT_RIG_BAUD_RATE = 38400;
+    static final int DEFAULT_RIG_POLL_INTERVAL_SECONDS = 8;
 
     private StationSettings() {}
 
@@ -240,6 +250,32 @@ final class StationSettings {
                 .putBoolean(KEY_HIGHLIGHT_CQ, true)
                 .putBoolean(KEY_HIGHLIGHT_73, false)
                 .apply();
+    }
+
+    /** {@code RIG_PROTOCOL_NONE}/{@code RIG_PROTOCOL_YAESU_FT817}/{@code RIG_PROTOCOL_KENWOOD}. */
+    static int rigProtocol(Context context) {
+        return prefs(context).getInt(KEY_RIG_PROTOCOL, RIG_PROTOCOL_NONE);
+    }
+
+    static void setRigProtocol(Context context, int protocol) {
+        prefs(context).edit().putInt(KEY_RIG_PROTOCOL, protocol).apply();
+    }
+
+    static int rigBaudRate(Context context) {
+        return prefs(context).getInt(KEY_RIG_BAUD_RATE, DEFAULT_RIG_BAUD_RATE);
+    }
+
+    static void setRigBaudRate(Context context, int baudRate) {
+        prefs(context).edit().putInt(KEY_RIG_BAUD_RATE, baudRate).apply();
+    }
+
+    /** 0 = polling off. */
+    static int rigPollIntervalSeconds(Context context) {
+        return prefs(context).getInt(KEY_RIG_POLL_INTERVAL_SECONDS, DEFAULT_RIG_POLL_INTERVAL_SECONDS);
+    }
+
+    static void setRigPollIntervalSeconds(Context context, int seconds) {
+        prefs(context).edit().putInt(KEY_RIG_POLL_INTERVAL_SECONDS, seconds).apply();
     }
 
     /** Call before super.onCreate() in every Activity so the stored theme applies without a flash of the other one. */

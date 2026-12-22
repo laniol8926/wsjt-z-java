@@ -2,6 +2,7 @@ package com.wsjtz.android;
 
 import android.content.Context;
 import android.graphics.Typeface;
+import android.hardware.usb.UsbDevice;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.net.Uri;
@@ -23,14 +24,18 @@ import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.tabs.TabLayout;
+import com.wsjtz.android.rig.FreqAndMode;
+import com.wsjtz.android.rig.RigManager;
 
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -55,6 +60,10 @@ public final class SettingsActivity extends AppCompatActivity {
     private final Map<Integer, AudioDeviceInfo> deviceByButtonId = new HashMap<>();
     private RadioGroup audioDeviceGroup;
     private ActivityResultLauncher<String[]> importLogLauncher;
+    private final Map<Integer, UsbDevice> usbDeviceByButtonId = new HashMap<>();
+    private RigManager rigManager;
+    private RadioGroup rigDeviceGroup;
+    private TextView rigConnectionStatus;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -182,20 +191,100 @@ public final class SettingsActivity extends AppCompatActivity {
     // ---- Radio --------------------------------------------------------
 
     private void buildRadioPage(LinearLayout page) {
-        addNote(page, "Rig/CAT control doesn't exist anywhere in this port yet -- this tab shows the real dialog's shape only.");
-        addDisabledRow(page, "Rig: None");
-        addDisabledRow(page, "Poll Interval: 8 s");
+        rigManager = new RigManager(this);
+
+        addHeader(page, "Rig");
+        addNote(page, "Two CAT dialects cover everything on hand: Yaesu FT-817-style binary "
+                + "(mcHF, FT-857D) and Kenwood TS-480-style ASCII (QMX, (tr)uSDX). Not a full "
+                + "Hamlib-scale rig list -- pick whichever family your rig speaks.");
+        RadioGroup rigTypeGroup = new RadioGroup(this);
+        rigTypeGroup.setOrientation(LinearLayout.VERTICAL);
+        page.addView(rigTypeGroup);
+
+        RadioButton noneOption = new RadioButton(this);
+        noneOption.setId(View.generateViewId());
+        noneOption.setText("None");
+        rigTypeGroup.addView(noneOption);
+
+        RadioButton yaesuOption = new RadioButton(this);
+        yaesuOption.setId(View.generateViewId());
+        yaesuOption.setText("Yaesu FT-817 CAT (mcHF, FT-857D)");
+        rigTypeGroup.addView(yaesuOption);
+
+        RadioButton kenwoodOption = new RadioButton(this);
+        kenwoodOption.setId(View.generateViewId());
+        kenwoodOption.setText("Kenwood TS-480 CAT (QMX, (tr)uSDX)");
+        rigTypeGroup.addView(kenwoodOption);
+
+        int storedProtocol = StationSettings.rigProtocol(this);
+        noneOption.setChecked(storedProtocol == StationSettings.RIG_PROTOCOL_NONE);
+        yaesuOption.setChecked(storedProtocol == StationSettings.RIG_PROTOCOL_YAESU_FT817);
+        kenwoodOption.setChecked(storedProtocol == StationSettings.RIG_PROTOCOL_KENWOOD);
+
+        rigTypeGroup.setOnCheckedChangeListener((group, checkedId) -> {
+            int protocol;
+            if (checkedId == yaesuOption.getId()) {
+                protocol = StationSettings.RIG_PROTOCOL_YAESU_FT817;
+            } else if (checkedId == kenwoodOption.getId()) {
+                protocol = StationSettings.RIG_PROTOCOL_KENWOOD;
+            } else {
+                protocol = StationSettings.RIG_PROTOCOL_NONE;
+            }
+            StationSettings.setRigProtocol(this, protocol);
+        });
+
+        addIntEditText(page, "Poll Interval (s, not yet wired to the main screen -- see note below)",
+                StationSettings.rigPollIntervalSeconds(this),
+                seconds -> StationSettings.setRigPollIntervalSeconds(this, seconds));
+        addNote(page, "This connection lives only while Settings is open, for now -- wiring a "
+                + "persistent rig connection + periodic poll into the main monitoring screen is "
+                + "the next step after this.");
 
         addHeader(page, "CAT Control");
-        addDisabledRow(page, "Serial Port");
-        addDisabledRow(page, "Baud Rate");
-        addDisabledRow(page, "Data Bits: Default / Seven / Eight");
-        addDisabledRow(page, "Stop Bits: Default / One / Two");
-        addDisabledRow(page, "Handshake: Default / XON-XOFF / None / Hardware");
-        addDisabledRow(page, "Force Control Lines: DTR / RTS");
+        addIntEditText(page, "Baud Rate (mcHF ignores this; QMX/(tr)uSDX/FT-857D use it)",
+                StationSettings.rigBaudRate(this),
+                baud -> StationSettings.setRigBaudRate(this, baud));
+
+        addSubHeader(page, "Serial Port");
+        rigConnectionStatus = new TextView(this);
+        rigConnectionStatus.setText("Not connected");
+        rigConnectionStatus.setPadding(0, 4, 0, 4);
+        page.addView(rigConnectionStatus);
+
+        rigDeviceGroup = new RadioGroup(this);
+        rigDeviceGroup.setOrientation(LinearLayout.VERTICAL);
+        page.addView(rigDeviceGroup);
+
+        Button refreshButton = new Button(this);
+        refreshButton.setText("Refresh USB Devices");
+        refreshButton.setOnClickListener(v -> refreshUsbDeviceList());
+        page.addView(refreshButton);
+
+        LinearLayout connectRow = new LinearLayout(this);
+        connectRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button connectButton = new Button(this);
+        connectButton.setText("Connect");
+        connectButton.setOnClickListener(v -> connectToSelectedUsbDevice());
+        Button disconnectButton = new Button(this);
+        disconnectButton.setText("Disconnect");
+        disconnectButton.setOnClickListener(v -> {
+            rigManager.disconnect();
+            rigConnectionStatus.setText("Not connected");
+        });
+        connectRow.addView(connectButton);
+        connectRow.addView(disconnectButton);
+        page.addView(connectRow);
+
+        refreshUsbDeviceList();
+
+        addDisabledRow(page, "Data Bits: Eight (fixed -- both protocol families use 8N1)");
+        addDisabledRow(page, "Stop Bits: One (fixed)");
+        addDisabledRow(page, "Handshake: None (fixed)");
+        addDisabledRow(page, "Force Control Lines: DTR / RTS -- not applicable, these rigs all key PTT over CAT");
 
         addHeader(page, "PTT Method");
-        addDisabledRow(page, "VOX / DTR / RTS / CAT");
+        addNote(page, "Always CAT -- the only PTT method mcHF/FT-857D/QMX/(tr)uSDX support over this link "
+                + "(mcHF's own firmware explicitly does not support RTS/DTR-based PTT).");
         addDisabledRow(page, "Port");
 
         addHeader(page, "Transmit Audio Source");
@@ -207,9 +296,118 @@ public final class SettingsActivity extends AppCompatActivity {
         addHeader(page, "Split Operation");
         addDisabledRow(page, "None / Rig / Fake It");
 
-        addDisabledRow(page, "Test CAT");
-        addDisabledRow(page, "Test PTT");
-        addDisabledRow(page, "Hamlib Version: not applicable (no CAT control in this port)");
+        Button testCatButton = new Button(this);
+        testCatButton.setText("Test CAT");
+        testCatButton.setOnClickListener(v -> testCat());
+        page.addView(testCatButton);
+
+        Button testPttButton = new Button(this);
+        testPttButton.setText("Test PTT");
+        testPttButton.setOnClickListener(v -> confirmAndTestPtt());
+        page.addView(testPttButton);
+        addNote(page, "Test PTT keys a real, unmodulated carrier for about 1 second -- there's no "
+                + "Tx audio synthesizer in this port yet to modulate it. A watchdog forces PTT back "
+                + "off on a timeout no matter what.");
+
+        addDisabledRow(page, "Hamlib Version: not applicable -- this port speaks the Yaesu FT-817 "
+                + "and Kenwood TS-480 CAT dialects directly, not via Hamlib.");
+    }
+
+    private void refreshUsbDeviceList() {
+        rigDeviceGroup.removeAllViews();
+        usbDeviceByButtonId.clear();
+        List<RigManager.DeviceInfo> devices = rigManager.listAvailableDevices();
+        if (devices.isEmpty()) {
+            addDisabledRow(rigDeviceGroup, "No USB serial devices found");
+            return;
+        }
+        for (RigManager.DeviceInfo info : devices) {
+            RadioButton option = new RadioButton(this);
+            option.setId(View.generateViewId());
+            option.setText(info.label);
+            usbDeviceByButtonId.put(option.getId(), info.device);
+            rigDeviceGroup.addView(option);
+        }
+    }
+
+    private void connectToSelectedUsbDevice() {
+        UsbDevice device = usbDeviceByButtonId.get(rigDeviceGroup.getCheckedRadioButtonId());
+        if (device == null) {
+            Toast.makeText(this, "Pick a USB device first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        int protocolSetting = StationSettings.rigProtocol(this);
+        if (protocolSetting == StationSettings.RIG_PROTOCOL_NONE) {
+            Toast.makeText(this, "Pick a rig protocol first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        RigManager.ProtocolType protocolType = protocolSetting == StationSettings.RIG_PROTOCOL_YAESU_FT817
+                ? RigManager.ProtocolType.YAESU_FT817 : RigManager.ProtocolType.KENWOOD;
+        rigConnectionStatus.setText("Connecting...");
+        rigManager.connect(device, protocolType, StationSettings.rigBaudRate(this), new RigManager.ResultCallback<Void>() {
+            @Override
+            public void onResult(Void value) {
+                rigConnectionStatus.setText("Connected");
+            }
+
+            @Override
+            public void onError(String message) {
+                rigConnectionStatus.setText("Not connected");
+                Toast.makeText(SettingsActivity.this, message, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void testCat() {
+        if (!rigManager.isConnected()) {
+            Toast.makeText(this, "Connect to a rig first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        rigManager.readFrequencyAndModeAsync(new RigManager.ResultCallback<FreqAndMode>() {
+            @Override
+            public void onResult(FreqAndMode value) {
+                Toast.makeText(SettingsActivity.this,
+                        String.format(Locale.US, "%.3f MHz %s", value.freqHz / 1_000_000.0, value.mode),
+                        Toast.LENGTH_LONG).show();
+            }
+
+            @Override
+            public void onError(String message) {
+                Toast.makeText(SettingsActivity.this, message, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    private void confirmAndTestPtt() {
+        if (!rigManager.isConnected()) {
+            Toast.makeText(this, "Connect to a rig first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Key PTT?")
+                .setMessage("This keys a real, unmodulated carrier on the rig for about 1 second. "
+                        + "Make sure an antenna or dummy load is connected and it's safe to transmit.")
+                .setPositiveButton("Key PTT", (dialog, which) -> rigManager.testPtt(new RigManager.ResultCallback<Void>() {
+                    @Override
+                    public void onResult(Void value) {
+                        Toast.makeText(SettingsActivity.this, "PTT test OK", Toast.LENGTH_SHORT).show();
+                    }
+
+                    @Override
+                    public void onError(String message) {
+                        Toast.makeText(SettingsActivity.this, message, Toast.LENGTH_LONG).show();
+                    }
+                }))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        if (rigManager != null) {
+            rigManager.disconnect();
+        }
     }
 
     // ---- Audio ----------------------------------------------------------
