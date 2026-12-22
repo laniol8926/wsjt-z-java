@@ -17,4 +17,8 @@ public interface RigProtocol {
     FreqAndMode readFrequencyAndMode() throws IOException;
 
     void setPtt(boolean on) throws IOException;
+
+    /** Releases any resources beyond the serial port itself (which the caller owns and closes separately). No-op by default since the hand-rolled protocols don't own anything extra. */
+    default void close() {
+    }
 }

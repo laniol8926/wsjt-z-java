@@ -40,7 +40,7 @@ import java.util.concurrent.Executors;
  * transmission.
  */
 public final class RigManager {
-    public enum ProtocolType { YAESU_FT817, KENWOOD }
+    public enum ProtocolType { YAESU_FT817, KENWOOD, HAMLIB_FT817, HAMLIB_TS480 }
 
     private static final String ACTION_USB_PERMISSION = "com.wsjtz.android.rig.USB_PERMISSION";
     private static final long PTT_TEST_KEY_DOWN_MS = 1000;
@@ -137,9 +137,21 @@ public final class RigManager {
                 UsbSerialPort port = driver.getPorts().get(0);
                 port.open(connection);
                 port.setParameters(baudRate, UsbSerialPort.DATABITS_8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE);
-                RigIo io = new UsbSerialRigIo(port);
                 openPort = port;
-                protocol = protocolType == ProtocolType.YAESU_FT817 ? new YaesuFt817Protocol(io) : new KenwoodProtocol(io);
+                switch (protocolType) {
+                    case YAESU_FT817:
+                        protocol = new YaesuFt817Protocol(new UsbSerialRigIo(port));
+                        break;
+                    case KENWOOD:
+                        protocol = new KenwoodProtocol(new UsbSerialRigIo(port));
+                        break;
+                    case HAMLIB_FT817:
+                        protocol = new HamlibRigProtocol(HamlibNative.RIG_MODEL_FT817, port);
+                        break;
+                    case HAMLIB_TS480:
+                        protocol = new HamlibRigProtocol(HamlibNative.RIG_MODEL_TS480, port);
+                        break;
+                }
                 postResult(callback, null);
             } catch (IOException e) {
                 postError(callback, "Failed to open serial port: " + e.getMessage());
@@ -155,6 +167,7 @@ public final class RigManager {
                     protocol.setPtt(false); // never leave disconnecting while keyed
                 } catch (IOException ignored) {
                 }
+                protocol.close();
             }
             if (openPort != null) {
                 try {

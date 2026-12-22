@@ -1460,6 +1460,101 @@ exceptions in logcat either time.
   before any Hamlib work: confirm on the radio itself that TX isn't
   disabled and that it's in USB or LSB (not CW), then retest.
 
+### Phase 19 continued — real Hamlib 4.7.2 cross-compiled and wired in for Android
+
+The user asked for real Hamlib specifically (not more hand-rolled
+protocol fixes), to get the QMX working and because Hamlib's own
+FT-817 backend has quirk-handling this port's hand-rolled
+`YaesuFt817Protocol` doesn't. One correction to the user's own
+framing first: **Hamlib has no dedicated "M0NKA MCHF QRP" backend** --
+checked exhaustively (`rigs/rs/` is Rohde & Schwarz gear, a pure
+naming coincidence; `rigs/kit/`, `rigs/ats-mini/`, `rigs/guohetec/`
+don't have it either). The mcHF/RS-978 is handled entirely by the
+**generic FT-817 backend** (`RIG_MODEL_FT817`), which carries the
+real payoff anyway: `ft817_set_ptt` resends the key command and
+re-verifies the radio's actual reported TX status, up to 6 attempts
+with 100ms delays, specifically (per Hamlib's own source comment)
+because "slower rigs cloning FT817 protocol (e.g. MCHF)" need it --
+exactly the retry logic this port's one-shot implementation lacks.
+
+**This build target is Hamlib 4.7.2's release tarball specifically
+(what the user named), and that version has no QMX-specific backend**
+-- `rigs/kenwood/qmx.c` exists only in a newer, unreleased git
+checkout, not in the 4.7.2 release. So the Hamlib path for the QMX
+still falls back to the same generic Kenwood TS-480 family the
+hand-rolled `KenwoodProtocol` already uses -- no CAT-level win for
+that rig yet from this specific integration. Switching to Hamlib's
+git master to pick up `qmx.c` is a reasonable future follow-up if the
+QMX needs more than the generic backend gives it.
+
+**Cross-compile toolchain** (this SBC is aarch64 Linux; Google's NDK
+only ships x86_64-hosted prebuilt clang binaries, which can't run
+here): the NDK's `sysroot/` (bionic headers + target `.so` stubs) and
+its `lib/clang/<ver>/lib/linux/libclang_rt.builtins-aarch64-android.a`
+(LLVM's replacement for `libgcc` on Android) are both pure
+architecture-independent *data*, unzipped straight from the NDK r30
+release with no x86_64 binary ever executed -- paired with the host's
+own natively-installed `clang`/`lld`/`llvm-ar` (version 14), this
+produces real, working `aarch64-linux-android24` binaries. One real
+Hamlib 4.7.2 bug surfaced along the way and was patched locally:
+`src/rot_reg.c`'s Android-sensor-rotator registration table entry is
+guarded by `#if defined(ANDROID) || defined(__ANDROID__)` (true for
+*any* Android cross-compile) while its declaration is guarded by
+`#if HAVE_ANDROID_SENSOR` (only true if the sensor header was actually
+found) -- a mismatch that breaks any Android cross-compile without
+that optional backend. Fixed by matching both guards to
+`HAVE_ANDROID_SENSOR`; `libhamlib.a` (every other backend, `-fPIC`,
+static) builds clean after that.
+
+**No PTY/forkpty bridge needed for Hamlib's serial I/O**, despite that
+being the obvious shape (Android has no raw serial device node without
+root). Reading Hamlib's own `src/rig.c`/`src/iofunc.c` directly showed
+`rig_open()` auto-detects a `"host:port"`-shaped `rig_pathname` and
+switches to its network transport transparently to every CAT backend,
+regardless of the backend's declared native port type. So
+`HamlibRigProtocol` just points Hamlib at `127.0.0.1:<port>` before
+opening, and `HamlibLoopbackBridge` (plain Java `ServerSocket`, no
+native glue) relays raw bytes between the one connection Hamlib's
+native code makes and the already-working `UsbSerialPort` -- all the
+existing USB permission/connection code is reused unchanged; only
+what *decodes* the bytes changes.
+
+- `android/app/src/main/cpp/hamlib_jni.c`: the JNI shim --
+  `rig_init`/`rig_set_conf("rig_pathname", ...)`/`rig_open`/
+  `rig_set_ptt`/`rig_set_freq`/`rig_get_freq`/`rig_get_mode`/
+  `rig_close`/`rig_cleanup`, nothing more.
+- `android/app/src/main/cpp/hamlib/`: the prebuilt `libhamlib.a` +
+  headers this was built against (checked in as a build artifact,
+  since Gradle has no NDK toolchain configured to build Hamlib
+  itself).
+- `android/app/src/main/jniLibs/arm64-v8a/libhamlib_jni.so`: the
+  resulting shared library (stripped, ~11MB), picked up automatically
+  by Gradle's APK packaging -- no CMake/NDK build wiring needed in
+  Gradle at all.
+- `HamlibNative` (Java): thin native-method declarations +
+  hand-computed `RIG_MODEL_FT817`/`RIG_MODEL_TS480` constants (Hamlib
+  doesn't expose these to anything outside its own C headers).
+- `HamlibRigProtocol implements RigProtocol`: owns the loopback
+  bridge and the native `RIG*` handle; `RigProtocol` gained a default
+  no-op `close()` so `RigManager.disconnect()` can tear this down
+  (the hand-rolled protocols don't need it).
+- Settings > Radio gained two more options alongside the existing
+  Yaesu/Kenwood hand-rolled ones: "Hamlib: FT-817" and "Hamlib:
+  Kenwood TS-480 family" -- existing working rigs aren't forced onto
+  the new path.
+
+**Verified so far**: the full chain builds -- cross-compiled
+`libhamlib.a`, the JNI shim linking against it, the Java wiring, and
+`./gradlew :app:assembleDebug` -- and installs cleanly on the test
+phone with `libhamlib_jni.so` correctly packaged into the APK (its
+only external dependencies are `liblog`/`libdl`/`libc`, all always
+present). **Not yet verified**: an actual CAT round-trip against real
+hardware -- neither the RS-978 nor the QMX was plugged in during this
+session, so `rig_open()`'s real network-connect-through-the-bridge
+path and the mcHF retry logic haven't been exercised against an actual
+radio yet. That's the natural next step once either rig is connected,
+watchdog-protected the same way the existing Tx engine is.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against

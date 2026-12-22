@@ -249,10 +249,27 @@ public final class SettingsActivity extends AppCompatActivity {
         kenwoodOption.setText("Kenwood TS-480 CAT (QMX, (tr)uSDX)");
         rigTypeGroup.addView(kenwoodOption);
 
+        RadioButton hamlibYaesuOption = new RadioButton(this);
+        hamlibYaesuOption.setId(View.generateViewId());
+        hamlibYaesuOption.setText("Hamlib: FT-817 (mcHF/RS-978, FT-857D)");
+        rigTypeGroup.addView(hamlibYaesuOption);
+
+        RadioButton hamlibKenwoodOption = new RadioButton(this);
+        hamlibKenwoodOption.setId(View.generateViewId());
+        hamlibKenwoodOption.setText("Hamlib: Kenwood TS-480 family (QMX, (tr)uSDX)");
+        rigTypeGroup.addView(hamlibKenwoodOption);
+        addNote(page, "The Hamlib options route CAT through real Hamlib 4.7.2 instead of this "
+                + "project's own hand-rolled command sets -- Hamlib's FT-817 backend retries "
+                + "key+verify specifically for slower clones like the mcHF/RS-978. Hamlib 4.7.2's "
+                + "release has no QMX-specific backend yet (only in a newer, unreleased git "
+                + "checkout), so its Kenwood option is the same generic TS-480 family as above.");
+
         int storedProtocol = StationSettings.rigProtocol(this);
         noneOption.setChecked(storedProtocol == StationSettings.RIG_PROTOCOL_NONE);
         yaesuOption.setChecked(storedProtocol == StationSettings.RIG_PROTOCOL_YAESU_FT817);
         kenwoodOption.setChecked(storedProtocol == StationSettings.RIG_PROTOCOL_KENWOOD);
+        hamlibYaesuOption.setChecked(storedProtocol == StationSettings.RIG_PROTOCOL_HAMLIB_FT817);
+        hamlibKenwoodOption.setChecked(storedProtocol == StationSettings.RIG_PROTOCOL_HAMLIB_TS480);
 
         rigTypeGroup.setOnCheckedChangeListener((group, checkedId) -> {
             int protocol;
@@ -260,6 +277,10 @@ public final class SettingsActivity extends AppCompatActivity {
                 protocol = StationSettings.RIG_PROTOCOL_YAESU_FT817;
             } else if (checkedId == kenwoodOption.getId()) {
                 protocol = StationSettings.RIG_PROTOCOL_KENWOOD;
+            } else if (checkedId == hamlibYaesuOption.getId()) {
+                protocol = StationSettings.RIG_PROTOCOL_HAMLIB_FT817;
+            } else if (checkedId == hamlibKenwoodOption.getId()) {
+                protocol = StationSettings.RIG_PROTOCOL_HAMLIB_TS480;
             } else {
                 protocol = StationSettings.RIG_PROTOCOL_NONE;
             }
@@ -375,8 +396,16 @@ public final class SettingsActivity extends AppCompatActivity {
             Toast.makeText(this, "Pick a rig protocol first", Toast.LENGTH_SHORT).show();
             return;
         }
-        RigManager.ProtocolType protocolType = protocolSetting == StationSettings.RIG_PROTOCOL_YAESU_FT817
-                ? RigManager.ProtocolType.YAESU_FT817 : RigManager.ProtocolType.KENWOOD;
+        RigManager.ProtocolType protocolType;
+        if (protocolSetting == StationSettings.RIG_PROTOCOL_YAESU_FT817) {
+            protocolType = RigManager.ProtocolType.YAESU_FT817;
+        } else if (protocolSetting == StationSettings.RIG_PROTOCOL_HAMLIB_FT817) {
+            protocolType = RigManager.ProtocolType.HAMLIB_FT817;
+        } else if (protocolSetting == StationSettings.RIG_PROTOCOL_HAMLIB_TS480) {
+            protocolType = RigManager.ProtocolType.HAMLIB_TS480;
+        } else {
+            protocolType = RigManager.ProtocolType.KENWOOD;
+        }
         rigConnectionStatus.setText("Connecting...");
         rigManager.connect(device, protocolType, StationSettings.rigBaudRate(this), new RigManager.ResultCallback<Void>() {
             @Override
