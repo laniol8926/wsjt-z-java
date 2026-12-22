@@ -73,6 +73,8 @@ public final class MainActivity extends AppCompatActivity {
     private static final int COLOR_NEW_CALL = 0xFFC8E6C9; // light green
     private static final int COLOR_NEW_GRID = 0xFFFFF9C4; // light yellow
     private static final int COLOR_WORKED_B4 = 0xFFE0E0E0; // light gray
+    private static final int COLOR_CQ = 0xFFB3E5FC; // light blue -- real app default is Highlight::CQ
+    private static final int COLOR_MY_CALL = 0xFFFFCDD2; // light red -- real app default is Highlight::MyCall, and always wins (see renderDecodeList)
 
     private TextView bandActivityText;
     private TextView rxFrequencyText;
@@ -367,6 +369,9 @@ public final class MainActivity extends AppCompatActivity {
         boolean highlightNewCall = StationSettings.highlightNewCall(this);
         boolean highlightNewGrid = StationSettings.highlightNewGrid(this);
         boolean highlightWorkedB4 = StationSettings.highlightWorkedB4(this);
+        boolean highlightCq = StationSettings.highlightCq(this);
+        boolean highlightMyCall = StationSettings.highlightMyCall(this);
+        boolean highlight73 = StationSettings.highlight73(this);
         String myCall = StationSettings.myCall(this);
 
         SpannableStringBuilder sb = new SpannableStringBuilder();
@@ -394,6 +399,15 @@ public final class MainActivity extends AppCompatActivity {
                 } else if (highlightWorkedB4 && !newCall) {
                     color = COLOR_WORKED_B4;
                 }
+            }
+            // Real app (displaytext.cpp): CQ-type coloring is the fallback, My Call
+            // unconditionally overrides everything else afterward -- someone
+            // addressing you directly outranks every other category.
+            if (color == null && highlightCq && isCqMessage(d.message, highlight73)) {
+                color = COLOR_CQ;
+            }
+            if (highlightMyCall && !myCall.isEmpty() && isForUs(d.message, myCall)) {
+                color = COLOR_MY_CALL;
             }
             if (color != null) {
                 sb.setSpan(new BackgroundColorSpan(color), lineStart, lineEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -426,6 +440,34 @@ public final class MainActivity extends AppCompatActivity {
             }
         }
         return null;
+    }
+
+    /** Settings/Colors' "CQ in message" (+ "Highlight also messages with 73 or RR73"): matches displaytext.cpp's CQcall detection (message.contains(" CQ "/" CQDX "/" QRZ "), or a bare 73/RR73 reply when that extra setting is on). */
+    private static boolean isCqMessage(String message, boolean include73) {
+        String padded = " " + message + " ";
+        if (padded.contains(" CQ ") || padded.contains(" CQDX ") || padded.contains(" QRZ ")) {
+            return true;
+        }
+        if (include73) {
+            String trimmed = message.trim();
+            return trimmed.equalsIgnoreCase("73") || trimmed.equalsIgnoreCase("RR73");
+        }
+        return false;
+    }
+
+    /** Settings/Colors' "My Call in message": matches displaytext.cpp's for_us detection -- myCall appearing as its own word, not a substring of a longer callsign. */
+    private static boolean isForUs(String message, String myCall) {
+        for (String token : message.split("\\s+")) {
+            String bare = token;
+            int slash = bare.indexOf('/');
+            if (slash >= 0) {
+                bare = bare.substring(0, slash);
+            }
+            if (bare.equalsIgnoreCase(myCall)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override

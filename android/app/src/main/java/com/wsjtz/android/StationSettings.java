@@ -35,6 +35,9 @@ final class StationSettings {
     private static final String KEY_HIGHLIGHT_NEW_CALL = "highlight_new_call";
     private static final String KEY_HIGHLIGHT_NEW_GRID = "highlight_new_grid";
     private static final String KEY_HIGHLIGHT_WORKED_B4 = "highlight_worked_b4";
+    private static final String KEY_HIGHLIGHT_MY_CALL = "highlight_my_call";
+    private static final String KEY_HIGHLIGHT_CQ = "highlight_cq";
+    private static final String KEY_HIGHLIGHT_73 = "highlight_73";
 
     private StationSettings() {}
 
@@ -162,6 +165,45 @@ final class StationSettings {
 
     static void setHighlightWorkedB4(Context context, boolean value) {
         prefs(context).edit().putBoolean(KEY_HIGHLIGHT_WORKED_B4, value).apply();
+    }
+
+    /** Real app default: true (HighlightItems::defaults_, Highlight::MyCall). */
+    static boolean highlightMyCall(Context context) {
+        return prefs(context).getBoolean(KEY_HIGHLIGHT_MY_CALL, true);
+    }
+
+    static void setHighlightMyCall(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_HIGHLIGHT_MY_CALL, value).apply();
+    }
+
+    /** Real app default: true (HighlightItems::defaults_, Highlight::CQ). */
+    static boolean highlightCq(Context context) {
+        return prefs(context).getBoolean(KEY_HIGHLIGHT_CQ, true);
+    }
+
+    static void setHighlightCq(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_HIGHLIGHT_CQ, value).apply();
+    }
+
+    /** Real app default: false (Configuration::highlight_73_, "Highlight73" setting). */
+    static boolean highlight73(Context context) {
+        return prefs(context).getBoolean(KEY_HIGHLIGHT_73, false);
+    }
+
+    static void setHighlight73(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_HIGHLIGHT_73, value).apply();
+    }
+
+    /** Settings/Colors' "Reset Highlighting" -- matches the real app's reset_highlighting_to_defaults_push_button: restores every highlight checkbox's default state, not any decode/session data. */
+    static void resetHighlightingDefaults(Context context) {
+        prefs(context).edit()
+                .putBoolean(KEY_HIGHLIGHT_NEW_CALL, true)
+                .putBoolean(KEY_HIGHLIGHT_NEW_GRID, true)
+                .putBoolean(KEY_HIGHLIGHT_WORKED_B4, true)
+                .putBoolean(KEY_HIGHLIGHT_MY_CALL, true)
+                .putBoolean(KEY_HIGHLIGHT_CQ, true)
+                .putBoolean(KEY_HIGHLIGHT_73, false)
+                .apply();
     }
 
     /** Call before super.onCreate() in every Activity so the stored theme applies without a flash of the other one. */

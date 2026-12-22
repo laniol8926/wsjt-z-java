@@ -373,8 +373,9 @@ public final class SettingsActivity extends AppCompatActivity {
 
     private void buildColorsPage(LinearLayout page) {
         addHeader(page, "Decode Highlighting");
-        addNote(page, "New Call/New Grid/Worked B4 are real -- they only need wsjtx_log.adi (see the Reporting tab for where that file lives), not a DXCC/country database like the rest of these.");
-        addDisabledCheckbox(page, "My Call in message");
+        addNote(page, "New Call/New Grid/Worked B4/My Call in message/CQ in message are real -- they only need wsjtx_log.adi (see the Reporting tab for where that file lives) and/or the message text itself, not a DXCC/country database like the rest of these. My Call in message always wins over every other category, matching the real app's own displaytext.cpp.");
+        addCheckbox(page, "My Call in message", StationSettings.highlightMyCall(this),
+                checked -> StationSettings.setHighlightMyCall(this, checked));
         addDisabledCheckbox(page, "New Continent");
         addDisabledCheckbox(page, "New Continent on Band");
         addDisabledCheckbox(page, "New CQ Zone");
@@ -390,15 +391,24 @@ public final class SettingsActivity extends AppCompatActivity {
                 checked -> StationSettings.setHighlightNewCall(this, checked));
         addDisabledCheckbox(page, "New Call on Band");
         addDisabledCheckbox(page, "LoTW User");
-        addDisabledCheckbox(page, "CQ in message");
+        addCheckbox(page, "CQ in message", StationSettings.highlightCq(this),
+                checked -> StationSettings.setHighlightCq(this, checked));
         addDisabledCheckbox(page, "Transmitted message");
         addCheckbox(page, "Worked B4", StationSettings.highlightWorkedB4(this),
                 checked -> StationSettings.setHighlightWorkedB4(this, checked));
-        addDisabledRow(page, "Reset Highlighting");
+        Button resetHighlighting = new Button(this);
+        resetHighlighting.setText("Reset Highlighting");
+        resetHighlighting.setOnClickListener(v -> {
+            StationSettings.resetHighlightingDefaults(this);
+            Toast.makeText(this, "Highlighting reset to defaults", Toast.LENGTH_SHORT).show();
+            recreate();
+        });
+        page.addView(resetHighlighting);
         addDisabledCheckbox(page, "Highlight by Mode");
         addDisabledCheckbox(page, "Only grid Fields sought");
         addDisabledCheckbox(page, "Include extra WAE entities");
-        addDisabledCheckbox(page, "Highlight also messages with 73 or RR73");
+        addCheckbox(page, "Highlight also messages with 73 or RR73", StationSettings.highlight73(this),
+                checked -> StationSettings.setHighlight73(this, checked));
 
         addHeader(page, "Logbook of the World User Validation");
         addDisabledRow(page, "Users CSV file URL: http://lotw.arrl.org/lotw-user-activity.csv");
