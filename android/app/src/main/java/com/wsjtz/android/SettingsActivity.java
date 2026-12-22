@@ -12,16 +12,16 @@ import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.MenuItem;
 import android.view.View;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
-import android.widget.AutoCompleteTextView;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
-import android.widget.Filter;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -230,121 +230,78 @@ public final class SettingsActivity extends AppCompatActivity {
         rigManager = RigConnectionHolder.get(this);
 
         addHeader(page, "Rig");
-        addNote(page, "Two hand-rolled CAT dialects cover what's been tested directly: Yaesu "
-                + "FT-817-style binary and Kenwood TS-480-style ASCII. \"Hamlib\" below routes CAT "
-                + "through real Hamlib 4.7.2 instead -- every rig it was built with (one search "
-                + "box, not a hand-picked few), including the mcHF/RS-978's own dedicated \"M0NKA "
-                + "mcHF QRP\" backend (confirmed from Hamlib's own source to speak real FT-847 CAT "
-                + "framing, not FT-817 -- likely why the hand-rolled FT-817 option above never "
-                + "keyed it).");
-        RadioGroup rigTypeGroup = new RadioGroup(this);
-        rigTypeGroup.setOrientation(LinearLayout.VERTICAL);
-        page.addView(rigTypeGroup);
+        addNote(page, "Rig: one selection list, same as the real app's Rig combo box -- the two "
+                + "hand-rolled CAT dialects (Yaesu FT-817-style binary, Kenwood TS-480-style ASCII) "
+                + "plus every rig real Hamlib 4.7.2 was built with (not a hand-picked few), including "
+                + "the mcHF/RS-978's own dedicated \"M0NKA mcHF QRP\" backend (confirmed from Hamlib's "
+                + "own source to speak real FT-847 CAT framing, not FT-817 -- likely why the hand-rolled "
+                + "FT-817 option never keyed it).");
 
-        RadioButton noneOption = new RadioButton(this);
-        noneOption.setId(View.generateViewId());
-        noneOption.setText("None");
-        rigTypeGroup.addView(noneOption);
+        TextView rigLabelView = new TextView(this);
+        rigLabelView.setText("Rig:");
+        rigLabelView.setPadding(0, 10, 0, 0);
+        page.addView(rigLabelView);
 
-        RadioButton yaesuOption = new RadioButton(this);
-        yaesuOption.setId(View.generateViewId());
-        yaesuOption.setText("Yaesu FT-817 CAT (mcHF, FT-857D)");
-        rigTypeGroup.addView(yaesuOption);
+        Spinner rigSpinner = new Spinner(this);
+        page.addView(rigSpinner);
 
-        RadioButton kenwoodOption = new RadioButton(this);
-        kenwoodOption.setId(View.generateViewId());
-        kenwoodOption.setText("Kenwood TS-480 CAT (QMX, (tr)uSDX)");
-        rigTypeGroup.addView(kenwoodOption);
-
-        RadioButton hamlibOption = new RadioButton(this);
-        hamlibOption.setId(View.generateViewId());
-        hamlibOption.setText("Hamlib (search the full rig list below)");
-        rigTypeGroup.addView(hamlibOption);
-
-        AutoCompleteTextView hamlibRigSearch = new AutoCompleteTextView(this);
-        hamlibRigSearch.setHint("Type a manufacturer or model, e.g. \"mchf\" or \"qmx\"");
-        hamlibRigSearch.setThreshold(1);
-        page.addView(hamlibRigSearch);
+        List<String> rigLabels = new ArrayList<>();
+        rigLabels.add("None");
+        rigLabels.add("Yaesu FT-817 CAT (mcHF, FT-857D)");
+        rigLabels.add("Kenwood TS-480 CAT (QMX, (tr)uSDX)");
 
         List<RigManager.HamlibRigInfo> hamlibRigs = RigManager.listHamlibRigs();
-        Map<String, Integer> hamlibLabelToId = new HashMap<>();
-        List<String> hamlibLabels = new ArrayList<>();
+        Map<Integer, Integer> positionToHamlibModelId = new HashMap<>();
         for (RigManager.HamlibRigInfo info : hamlibRigs) {
-            String label = info.label + " (" + info.modelId + ")";
-            hamlibLabels.add(label);
-            hamlibLabelToId.put(label, info.modelId);
+            positionToHamlibModelId.put(rigLabels.size(), info.modelId);
+            rigLabels.add(info.label + " (" + info.modelId + ")");
         }
-        ArrayAdapter<String> hamlibAdapter = new ArrayAdapter<String>(this, android.R.layout.simple_dropdown_item_1line, hamlibLabels) {
-            @Override
-            public Filter getFilter() {
-                return new Filter() {
-                    @Override
-                    protected FilterResults performFiltering(CharSequence constraint) {
-                        List<String> matches = new ArrayList<>();
-                        if (constraint != null && constraint.length() > 0) {
-                            String query = constraint.toString().toLowerCase(Locale.US);
-                            for (String label : hamlibLabels) {
-                                if (label.toLowerCase(Locale.US).contains(query)) {
-                                    matches.add(label);
-                                }
-                            }
-                        }
-                        FilterResults results = new FilterResults();
-                        results.values = matches;
-                        results.count = matches.size();
-                        return results;
-                    }
 
-                    @Override
-                    @SuppressWarnings("unchecked")
-                    protected void publishResults(CharSequence constraint, FilterResults results) {
-                        clear();
-                        if (results.values != null) {
-                            addAll((List<String>) results.values);
-                        }
-                        notifyDataSetChanged();
-                    }
-                };
-            }
-        };
-        hamlibRigSearch.setAdapter(hamlibAdapter);
-        hamlibRigSearch.setOnItemClickListener((parent, view, position, id) -> {
-            String label = hamlibAdapter.getItem(position);
-            Integer modelId = label == null ? null : hamlibLabelToId.get(label);
-            if (modelId != null) {
-                StationSettings.setHamlibModelId(this, modelId);
-            }
-        });
+        ArrayAdapter<String> rigAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, rigLabels);
+        rigAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        rigSpinner.setAdapter(rigAdapter);
+
+        int storedProtocol = StationSettings.rigProtocol(this);
         int storedHamlibModelId = StationSettings.hamlibModelId(this);
-        if (storedHamlibModelId >= 0) {
-            for (RigManager.HamlibRigInfo info : hamlibRigs) {
-                if (info.modelId == storedHamlibModelId) {
-                    hamlibRigSearch.setText(info.label + " (" + info.modelId + ")");
+        int initialPosition;
+        if (storedProtocol == StationSettings.RIG_PROTOCOL_YAESU_FT817) {
+            initialPosition = 1;
+        } else if (storedProtocol == StationSettings.RIG_PROTOCOL_KENWOOD) {
+            initialPosition = 2;
+        } else if (storedProtocol == StationSettings.RIG_PROTOCOL_HAMLIB && storedHamlibModelId >= 0) {
+            initialPosition = 0;
+            for (Map.Entry<Integer, Integer> entry : positionToHamlibModelId.entrySet()) {
+                if (entry.getValue() == storedHamlibModelId) {
+                    initialPosition = entry.getKey();
                     break;
                 }
             }
+        } else {
+            initialPosition = 0;
         }
+        rigSpinner.setSelection(initialPosition, false);
 
-        int storedProtocol = StationSettings.rigProtocol(this);
-        noneOption.setChecked(storedProtocol == StationSettings.RIG_PROTOCOL_NONE);
-        yaesuOption.setChecked(storedProtocol == StationSettings.RIG_PROTOCOL_YAESU_FT817);
-        kenwoodOption.setChecked(storedProtocol == StationSettings.RIG_PROTOCOL_KENWOOD);
-        hamlibOption.setChecked(storedProtocol == StationSettings.RIG_PROTOCOL_HAMLIB);
-        hamlibRigSearch.setEnabled(hamlibOption.isChecked());
-
-        rigTypeGroup.setOnCheckedChangeListener((group, checkedId) -> {
-            int protocol;
-            if (checkedId == yaesuOption.getId()) {
-                protocol = StationSettings.RIG_PROTOCOL_YAESU_FT817;
-            } else if (checkedId == kenwoodOption.getId()) {
-                protocol = StationSettings.RIG_PROTOCOL_KENWOOD;
-            } else if (checkedId == hamlibOption.getId()) {
-                protocol = StationSettings.RIG_PROTOCOL_HAMLIB;
-            } else {
-                protocol = StationSettings.RIG_PROTOCOL_NONE;
+        rigSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                Integer hamlibModelId = positionToHamlibModelId.get(position);
+                int protocol;
+                if (hamlibModelId != null) {
+                    protocol = StationSettings.RIG_PROTOCOL_HAMLIB;
+                    StationSettings.setHamlibModelId(SettingsActivity.this, hamlibModelId);
+                } else if (position == 1) {
+                    protocol = StationSettings.RIG_PROTOCOL_YAESU_FT817;
+                } else if (position == 2) {
+                    protocol = StationSettings.RIG_PROTOCOL_KENWOOD;
+                } else {
+                    protocol = StationSettings.RIG_PROTOCOL_NONE;
+                }
+                StationSettings.setRigProtocol(SettingsActivity.this, protocol);
             }
-            hamlibRigSearch.setEnabled(checkedId == hamlibOption.getId());
-            StationSettings.setRigProtocol(this, protocol);
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
         });
 
         addIntEditText(page, "Poll Interval (s, not yet wired to the main screen -- see note below)",
@@ -465,7 +422,7 @@ public final class SettingsActivity extends AppCompatActivity {
             protocolType = RigManager.ProtocolType.KENWOOD;
         }
         if (protocolType == RigManager.ProtocolType.HAMLIB && StationSettings.hamlibModelId(this) < 0) {
-            Toast.makeText(this, "Pick a Hamlib rig from the search box first", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Pick a Hamlib rig from the Rig list first", Toast.LENGTH_SHORT).show();
             return;
         }
         rigConnectionStatus.setText("Connecting...");

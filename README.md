@@ -1601,14 +1601,20 @@ so repeat Settings visits don't re-trigger `rig_load_all_backends()`);
 `RigManager.listHamlibRigs()`/`HamlibRigInfo` expose it to Java.
 `ProtocolType.HAMLIB_FT817`/`HAMLIB_TS480`/`HAMLIB_MCHFQRP` collapsed
 into one `HAMLIB` value carrying whichever model id the user picked.
-Settings > Radio's three Hamlib radio buttons collapsed into one
-"Hamlib (search the full rig list below)" option plus an
-`AutoCompleteTextView`: Android's default `ArrayAdapter` filter is
-prefix-only (`startsWith`), which fails a natural search like "QMX"
-against a label formatted "QRP Labs QMX", so the filter is a custom
-`Filter` subclass doing substring matching instead. Verified live:
-typing "mchf" into the search box surfaces "M0NKA mcHF QRP (1045)"
-out of the full 334-entry list.
+
+Settings > Radio first shipped this as a RadioGroup (None/Yaesu/
+Kenwood/Hamlib) plus a separate `AutoCompleteTextView` search box for
+the Hamlib model. The user corrected this directly against
+`~/radio.png` (the real desktop Settings > Radio dialog): the real app
+has one "Rig:" combo box, a plain selection list, not a search field.
+Replaced with a single `Spinner` covering all three protocols plus
+every Hamlib model in one alphabetically-sorted list (`None`, `Yaesu
+FT-817 CAT (mcHF, FT-857D)`, `Kenwood TS-480 CAT (QMX, (tr)uSDX)`,
+then all 334 Hamlib entries) -- tap to open, scroll, tap to select,
+matching the real combo box's own interaction model exactly. Verified
+live: opened the dropdown, scrolled to "M0NKA mcHF QRP (1045)", picked
+it, confirmed the Rig field now reads "M0NKA mcHF QRP (1045)", backed
+out of Settings and back in, and confirmed the selection persisted.
 
 **A real linking bug this surfaced**: the first rebuild after adding
 `nativeListRigs()` ANR'd/crashed the instant Settings > Radio was
