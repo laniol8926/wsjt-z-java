@@ -156,6 +156,20 @@
                 android:padding="8dp"
                 android:text="@string/not_yet_implemented"
                 android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/qsoFilteringPage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="8dp"
+                android:visibility="gone">
+                <CheckBox
+                    android:id="@+id/cbFiltering"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Filtering" />
+            </LinearLayout>
         </LinearLayout>
     </ScrollView>
 

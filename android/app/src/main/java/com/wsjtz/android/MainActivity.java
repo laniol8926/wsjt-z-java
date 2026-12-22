@@ -20,11 +20,13 @@ import android.view.Menu;
 import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewParent;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.widget.ToggleButton;
@@ -98,6 +100,7 @@ public final class MainActivity extends AppCompatActivity {
     private ToggleButton btnPounce;
 
     private SlotCaptureEngine engine;
+    private boolean autoStartHandled;
     private final List<SlotDecode> bandActivityDecodes = new ArrayList<>();
     private final List<EditText> txMacroEditTexts = new ArrayList<>();
     private String currentMode = "FT8";
@@ -118,8 +121,11 @@ public final class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         StationSettings.applyDarkMode(this);
         super.onCreate(savedInstanceState);
-        bindViews();
+        // Must run before bindViews(): a genuinely fresh launch (engine == null)
+        // can auto-start Monitor from inside bindViews() (Settings > General >
+        // "Monitor off at startup"), which needs engine to already exist.
         engine = new SlotCaptureEngine(this::onDecode, currentMode);
+        bindViews();
     }
 
     /**
@@ -175,7 +181,7 @@ public final class MainActivity extends AppCompatActivity {
         // (already running, across a bindViews() rebind on rotation) without
         // re-triggering startMonitoring()/stopMonitoring() for a freshly
         // re-inflated button that otherwise defaults to unchecked.
-        boolean monitoring = engine != null && engine.isRunning();
+        boolean monitoring = engine.isRunning();
         btnMonitor.setChecked(monitoring);
         statusBarText.setText(monitoring ? "Rx -- monitoring " + currentMode : "Idle");
         btnMonitor.setOnCheckedChangeListener((buttonView, isChecked) -> {
@@ -185,6 +191,19 @@ public final class MainActivity extends AppCompatActivity {
                 stopMonitoring();
             }
         });
+
+        // Real app (mainwindow.cpp): on_monitorButton_clicked(!monitor_off_at_startup())
+        // -- Monitor auto-starts on a genuinely fresh launch unless suppressed by
+        // Settings > General > "Monitor off at startup". Gated on a dedicated flag
+        // (not engine state) so this only ever fires once per process -- a rotation
+        // re-runs bindViews() against the same already-running engine, and must not
+        // force Monitor back on after the user explicitly turned it off this session.
+        if (!autoStartHandled) {
+            autoStartHandled = true;
+            if (!monitoring && !StationSettings.monitorOffAtStartup(this)) {
+                btnMonitor.setChecked(true);
+            }
+        }
 
         setUpBandActivityTapToTrack();
         setUpQsoTabs();
@@ -392,7 +411,12 @@ public final class MainActivity extends AppCompatActivity {
         boolean highlightCq = StationSettings.highlightCq(this);
         boolean highlightMyCall = StationSettings.highlightMyCall(this);
         boolean highlight73 = StationSettings.highlight73(this);
+        boolean filteringEnabled = StationSettings.filteringEnabled(this);
         String myCall = StationSettings.myCall(this);
+        String myGrid = StationSettings.myGrid(this);
+        boolean showDistance = StationSettings.showDistance(this);
+        boolean showBearing = StationSettings.showBearing(this);
+        boolean miles = StationSettings.miles(this);
 
         SpannableStringBuilder sb = new SpannableStringBuilder();
         String lastHhmmss = null;
@@ -402,38 +426,68 @@ public final class MainActivity extends AppCompatActivity {
             }
             int lineStart = sb.length();
             sb.append(d.formatLine());
+            // Real app (mainwindow.cpp): distance/bearing to the decoded station is
+            // its own column, independent of the Filtering-gated highlight colors
+            // below -- computed from our own grid and whatever grid the decode
+            // itself reports, so it's only ever shown for grid-bearing messages.
+            if (showDistance || showBearing) {
+                String theirGrid = extractGrid(d.message);
+                if (theirGrid != null && !myGrid.isEmpty()) {
+                    String distance = GridLocator.format(myGrid, theirGrid, showDistance, showBearing, miles);
+                    if (!distance.isEmpty()) {
+                        sb.append("  ").append(distance);
+                    }
+                }
+            }
             int lineEnd = sb.length();
             sb.append('\n');
             lastHhmmss = d.hhmmss;
 
-            String call = extractCallsign(d.message, myCall);
             Integer color = null;
-            if (call != null) {
-                boolean newCall = !workedCalls.contains(call);
-                String grid = extractGrid(d.message);
-                boolean newGrid = grid != null && !workedGrids.contains(grid);
-                if (highlightNewCall && newCall) {
-                    color = COLOR_NEW_CALL;
-                } else if (highlightNewGrid && newGrid) {
-                    color = COLOR_NEW_GRID;
-                } else if (highlightWorkedB4 && !newCall) {
-                    color = COLOR_WORKED_B4;
+            // Real app (widgets/mainwindow.cpp): the New/Grid/WorkedB4 callsign
+            // classification that feeds these colors is itself computed inside
+            // callsignFiltered(), which short-circuits before ever reaching that
+            // classification when the Filtering checkbox (cb_filtering) is
+            // unchecked -- so without Filtering on, nothing is colored at all.
+            if (filteringEnabled) {
+                String call = extractCallsign(d.message, myCall);
+                if (call != null) {
+                    boolean newCall = !workedCalls.contains(call);
+                    String grid = extractGrid(d.message);
+                    boolean newGrid = grid != null && !workedGrids.contains(grid);
+                    if (highlightNewCall && newCall) {
+                        color = COLOR_NEW_CALL;
+                    } else if (highlightNewGrid && newGrid) {
+                        color = COLOR_NEW_GRID;
+                    } else if (highlightWorkedB4 && !newCall) {
+                        color = COLOR_WORKED_B4;
+                    }
                 }
-            }
-            // Real app (displaytext.cpp): CQ-type coloring is the fallback, My Call
-            // unconditionally overrides everything else afterward -- someone
-            // addressing you directly outranks every other category.
-            if (color == null && highlightCq && isCqMessage(d.message, highlight73)) {
-                color = COLOR_CQ;
-            }
-            if (highlightMyCall && !myCall.isEmpty() && isForUs(d.message, myCall)) {
-                color = COLOR_MY_CALL;
+                // CQ-type coloring is the fallback, My Call unconditionally overrides
+                // everything else afterward -- someone addressing you directly
+                // outranks every other category.
+                if (color == null && highlightCq && isCqMessage(d.message, highlight73)) {
+                    color = COLOR_CQ;
+                }
+                if (highlightMyCall && !myCall.isEmpty() && isForUs(d.message, myCall)) {
+                    color = COLOR_MY_CALL;
+                }
             }
             if (color != null) {
                 sb.setSpan(new BackgroundColorSpan(color), lineStart, lineEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
         target.setText(sb);
+
+        // Each panel's TextView lives directly inside its own ScrollView (see
+        // activity_main.xml); auto-scroll to the newest decode at the bottom
+        // instead of leaving the view wherever the user last left it, which
+        // otherwise silently misses the current slot.
+        ViewParent viewParent = target.getParent();
+        if (viewParent instanceof ScrollView) {
+            ScrollView scrollView = (ScrollView) viewParent;
+            scrollView.post(() -> scrollView.fullScroll(View.FOCUS_DOWN));
+        }
     }
 
     /** Picks the "subject" callsign out of a decode message -- the one that isn't our own, or the only one found. Uses the real app's own chkcall-derived validity check (Callsign.check) to tell callsigns apart from grids/reports/control words like "CQ"/"RRR"/"73". */
@@ -590,13 +644,23 @@ public final class MainActivity extends AppCompatActivity {
     private void setUpQsoTabs() {
         qsoTabs = findViewById(R.id.qsoTabs);
         View standardPage = findViewById(R.id.qsoStandardPage);
-        TextView otherPage = findViewById(R.id.qsoOtherPage);
+        View otherPage = findViewById(R.id.qsoOtherPage);
+        View filteringPage = findViewById(R.id.qsoFilteringPage);
+
+        CheckBox cbFiltering = findViewById(R.id.cbFiltering);
+        cbFiltering.setChecked(StationSettings.filteringEnabled(this));
+        cbFiltering.setOnCheckedChangeListener((button, checked) -> {
+            StationSettings.setFilteringEnabled(this, checked);
+            renderDecodeList(bandActivityText, bandActivityDecodes);
+        });
+
         qsoTabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override
             public void onTabSelected(TabLayout.Tab tab) {
-                boolean isStandard = tab.getPosition() == 0;
-                standardPage.setVisibility(isStandard ? View.VISIBLE : View.GONE);
-                otherPage.setVisibility(isStandard ? View.GONE : View.VISIBLE);
+                int position = tab.getPosition();
+                standardPage.setVisibility(position == 0 ? View.VISIBLE : View.GONE);
+                otherPage.setVisibility(position == 1 ? View.VISIBLE : View.GONE);
+                filteringPage.setVisibility(position == 2 ? View.VISIBLE : View.GONE);
             }
 
             @Override

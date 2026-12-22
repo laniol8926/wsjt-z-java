@@ -167,16 +167,22 @@ public final class SettingsActivity extends AppCompatActivity {
         addIntEditText(page, "Decoded text size (sp)", StationSettings.decodedTextSizeSp(this),
                 size -> StationSettings.setDecodedTextSizeSp(this, size));
         addDisabledRow(page, "Font...");
-        addDisabledCheckbox(page, "Display distance in miles");
+        addCheckbox(page, "Show distance when locator is available", StationSettings.showDistance(this),
+                checked -> StationSettings.setShowDistance(this, checked));
+        addCheckbox(page, "Show bearing when locator is available", StationSettings.showBearing(this),
+                checked -> StationSettings.setShowBearing(this, checked));
+        addCheckbox(page, "Display distance in miles", StationSettings.miles(this),
+                checked -> StationSettings.setMiles(this, checked));
         addDisabledCheckbox(page, "Tx messages to Rx frequency window");
         addDisabledCheckbox(page, "Show DXCC, grid, and worked-before status");
         addDisabledCheckbox(page, "Show principal prefix instead of country name");
-        addDisabledCheckbox(page, "Highlight DX Call in message");
-        addDisabledCheckbox(page, "Highlight DX Grid in message");
+        addDisabledCheckbox(page, "Highlight current DX");
 
         addHeader(page, "Behavior");
+        addCheckbox(page, "Monitor off at startup", StationSettings.monitorOffAtStartup(this),
+                checked -> StationSettings.setMonitorOffAtStartup(this, checked));
         for (String label : new String[] {
-            "Monitor off at startup", "Monitor returns to last used frequency",
+            "Monitor returns to last used frequency",
             "Double-click on call sets Tx enable", "Disable Tx after sending 73",
             "Calling CQ forces Call 1st", "Alternate F1-F6 bindings", "CW ID after 73",
             "Enable VHF and submode features", "Allow Tx frequency changes while transmitting",

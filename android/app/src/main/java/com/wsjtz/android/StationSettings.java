@@ -39,6 +39,11 @@ final class StationSettings {
     private static final String KEY_HIGHLIGHT_MY_CALL = "highlight_my_call";
     private static final String KEY_HIGHLIGHT_CQ = "highlight_cq";
     private static final String KEY_HIGHLIGHT_73 = "highlight_73";
+    private static final String KEY_FILTERING_ENABLED = "filtering_enabled";
+    private static final String KEY_MONITOR_OFF_AT_STARTUP = "monitor_off_at_startup";
+    private static final String KEY_SHOW_DISTANCE = "show_distance";
+    private static final String KEY_SHOW_BEARING = "show_bearing";
+    private static final String KEY_MILES = "miles";
     private static final String KEY_IGNORE_LIST_RESET_MINUTES = "ignore_list_reset_minutes";
     private static final String KEY_IGNORE_LIST_LAST_RESET = "ignore_list_last_reset";
     private static final String KEY_RIG_PROTOCOL = "rig_protocol";
@@ -243,6 +248,51 @@ final class StationSettings {
 
     static void setHighlight73(Context context, boolean value) {
         prefs(context).edit().putBoolean(KEY_HIGHLIGHT_73, value).apply();
+    }
+
+    /** Real app's "Filtering" checkbox (cb_filtering, "filter_enabled" setting, default true) -- when off, the real app's callsignFiltered() never computes New/Grid/WorkedB4 status, so nothing gets colored. */
+    static boolean filteringEnabled(Context context) {
+        return prefs(context).getBoolean(KEY_FILTERING_ENABLED, true);
+    }
+
+    static void setFilteringEnabled(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_FILTERING_ENABLED, value).apply();
+    }
+
+    /** Real app default: false (Configuration::monitor_off_at_startup_, "MonitorOFF" setting) -- Monitor auto-starts unless this is checked. */
+    static boolean monitorOffAtStartup(Context context) {
+        return prefs(context).getBoolean(KEY_MONITOR_OFF_AT_STARTUP, false);
+    }
+
+    static void setMonitorOffAtStartup(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_MONITOR_OFF_AT_STARTUP, value).apply();
+    }
+
+    /** Real app default: false (Configuration::showDistance_, "showDistance" setting). */
+    static boolean showDistance(Context context) {
+        return prefs(context).getBoolean(KEY_SHOW_DISTANCE, false);
+    }
+
+    static void setShowDistance(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_SHOW_DISTANCE, value).apply();
+    }
+
+    /** Real app default: false (Configuration::showBearing_, "showBearing" setting). */
+    static boolean showBearing(Context context) {
+        return prefs(context).getBoolean(KEY_SHOW_BEARING, false);
+    }
+
+    static void setShowBearing(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_SHOW_BEARING, value).apply();
+    }
+
+    /** Real app default: false, i.e. kilometers (Configuration::miles_, "Miles" setting). */
+    static boolean miles(Context context) {
+        return prefs(context).getBoolean(KEY_MILES, false);
+    }
+
+    static void setMiles(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_MILES, value).apply();
     }
 
     /** Settings/Colors' "Reset Highlighting" -- matches the real app's reset_highlighting_to_defaults_push_button: restores every highlight checkbox's default state, not any decode/session data. */
