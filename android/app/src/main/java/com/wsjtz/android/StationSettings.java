@@ -58,6 +58,11 @@ final class StationSettings {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
     }
 
+    /** Raw access for {@link MultiSettings}'s generic per-configuration snapshot/restore -- every key this class persists lives in one flat store, so a full snapshot of it is exactly one configuration's settings. */
+    static SharedPreferences rawPrefs(Context context) {
+        return prefs(context);
+    }
+
     static String myCall(Context context) {
         return prefs(context).getString(KEY_MY_CALL, "");
     }

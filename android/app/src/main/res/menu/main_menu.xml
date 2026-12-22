@@ -7,7 +7,11 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:id="@+id/menu_file" android:title="File">
         <menu>
-            <item android:id="@+id/menu_file_stub" android:title="@string/not_yet_implemented" android:enabled="false" />
+            <!-- Real mainwindow.ui puts Configurations here too (populated by
+                 MultiSettings::create_menu_actions); this port uses a dedicated
+                 screen instead of a cascading per-configuration sub-menu, since
+                 that doesn't fit a phone's width well. -->
+            <item android:id="@+id/menu_file_configurations" android:title="Configurations..." />
         </menu>
     </item>
     <item android:id="@+id/menu_config" android:title="Config">

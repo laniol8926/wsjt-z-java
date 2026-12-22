@@ -237,6 +237,7 @@ public final class MainActivity extends AppCompatActivity {
         applyDecodedTextSize();
         refreshWorkedIndex(); // picks up a wsjtx_log.adi pushed onto the phone while this app was backgrounded
         renderBandActivity();
+        applySwlMode(StationSettings.swlMode(this)); // picks up a Switch To/Clone Into/Reset from Configurations
     }
 
     private void refreshWorkedIndex() {
@@ -516,6 +517,10 @@ public final class MainActivity extends AppCompatActivity {
         }
         if (id == R.id.menu_config_settings) {
             startActivity(new Intent(this, SettingsActivity.class));
+            return true;
+        }
+        if (id == R.id.menu_file_configurations) {
+            startActivity(new Intent(this, ConfigurationsActivity.class));
             return true;
         }
         if (id == R.id.menu_view_colors) {
