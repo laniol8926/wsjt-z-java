@@ -260,6 +260,54 @@
             android:progress="0" />
     </LinearLayout>
 
+    <!-- Auto CQ / Auto Call / Hold Tx Freq / Tx even-1st (real app:
+         cbAutoCQ/cbAutoCall/cbHoldTxFreq/txFirstCheckBox, a row right next
+         to the QSO controls grid). Auto CQ and Auto Call are mutually
+         exclusive, same as the real app's own on_cbAutoCQ_toggled/
+         on_cbAutoCall_toggled. See MainActivity's setUpAutomationRow() for
+         the real, deliberately scoped-down subset implemented here: the
+         real app's full auto-sequencer (PSK-spotted priority, pileup
+         filtering, multi-step QSO auto-advance) is well beyond this port. -->
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:scrollbars="none">
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp">
+
+            <CheckBox
+                android:id="@+id/cbAutoCq"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Auto CQ" />
+
+            <CheckBox
+                android:id="@+id/cbAutoCall"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="Auto Call" />
+
+            <CheckBox
+                android:id="@+id/cbHoldTxFreq"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="Hold Tx Freq" />
+
+            <CheckBox
+                android:id="@+id/cbTxFirst"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="Tx even/1st" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
     <!-- QSO-controls tab strip equivalent (real app: Standard / Fox-Hound /
          Filtering / Prefixes / ... tabs holding the Tx1-6 macro rows). Only
          "Standard" has real content this phase. -->

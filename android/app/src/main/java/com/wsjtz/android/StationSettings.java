@@ -76,6 +76,10 @@ final class StationSettings {
     private static final String KEY_TX_POWER_BY_BAND_PREFIX = "tx_power_band_";
     private static final String KEY_TUNE_POWER_BY_BAND_PREFIX = "tune_power_band_";
     static final int DEFAULT_RF_POWER_PERCENT = 100;
+    private static final String KEY_AUTO_CQ = "auto_cq";
+    private static final String KEY_AUTO_CALL = "auto_call";
+    private static final String KEY_HOLD_TX_FREQ = "hold_tx_freq";
+    private static final String KEY_TX_FIRST = "tx_first";
 
     /** {@link #rigProtocol}'s persisted values: matches no rig configured / {@code RigManager.ProtocolType} ordinals. */
     static final int RIG_PROTOCOL_NONE = -1;
@@ -503,6 +507,38 @@ final class StationSettings {
 
     static void setTunePowerForBand(Context context, String bandName, int percent) {
         prefs(context).edit().putInt(KEY_TUNE_POWER_BY_BAND_PREFIX + bandName, percent).apply();
+    }
+
+    /** Main screen's "Auto CQ" checkbox -- mutually exclusive with {@link #autoCall}, same as the real app's cbAutoCQ/cbAutoCall. */
+    static boolean autoCq(Context context) {
+        return prefs(context).getBoolean(KEY_AUTO_CQ, false);
+    }
+    static void setAutoCq(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_AUTO_CQ, value).apply();
+    }
+
+    /** Main screen's "Auto Call" checkbox -- mutually exclusive with {@link #autoCq}. */
+    static boolean autoCall(Context context) {
+        return prefs(context).getBoolean(KEY_AUTO_CALL, false);
+    }
+    static void setAutoCall(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_AUTO_CALL, value).apply();
+    }
+
+    /** Main screen's "Hold Tx Freq" checkbox: keeps Tx/Rx frequency fixed when tapping a Band Activity decode. */
+    static boolean holdTxFreq(Context context) {
+        return prefs(context).getBoolean(KEY_HOLD_TX_FREQ, false);
+    }
+    static void setHoldTxFreq(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_HOLD_TX_FREQ, value).apply();
+    }
+
+    /** Main screen's "Tx even/1st" checkbox: constrains Tx to even-numbered (vs. odd) UTC slot indices. */
+    static boolean txFirst(Context context) {
+        return prefs(context).getBoolean(KEY_TX_FIRST, false);
+    }
+    static void setTxFirst(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_TX_FIRST, value).apply();
     }
 
     /** Real app default: false (Configuration::quick_call_, "QuickCall" setting) -- double-clicking a call also arms Tx. */

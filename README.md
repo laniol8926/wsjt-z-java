@@ -1830,6 +1830,62 @@ change was made for this -- it's standard `Spinner` semantics, not a
 bug in this port -- but it's worth knowing: if a Band retune doesn't
 visibly take, re-selecting the same entry won't help.
 
+### Phase 19 continued — Auto CQ, Auto Call, Hold Tx Freq, Tx even/1st
+
+Four more main-screen controls from the real app's QSO-controls group
+(`cbAutoCQ`/`cbAutoCall`/`cbHoldTxFreq`/`txFirstCheckBox`, read from
+`widgets/mainwindow.ui`/`.cpp` in the real source), added as a new row
+right under the Pwr meter. The real app's Auto CQ/Auto Call drive a
+full auto-sequencer with QSO-progress state tracking, PSK Reporter-
+based priority filtering, and pileup-specific handling (confirmed from
+`mainwindow.cpp`'s own `m_QSOProgress`/`m_autoCQAlternateEvenOddNext`/
+`m_pskReporterReceivers` machinery) -- well beyond this port, which has
+no multi-step auto-sequencer at all (only manual Tx1-6 plus the
+existing, narrower "Calling CQ forces Call 1st" feature). The real,
+deliberately scoped-down subset implemented here:
+
+- **Auto CQ** (`StationSettings.autoCq`): while checked, Tx armed, and
+  Tx1 still the selected slot, automatically repeats sending Tx1 (CQ)
+  every period (`maybeAutoCq()`, re-armed from Tx's own `onTxFinished`
+  callback, and once immediately when the checkbox is first checked).
+  Answering a caller (via the existing "Calling CQ forces Call 1st",
+  which already only fires while on Tx1) naturally breaks the loop by
+  switching to Tx2; restarting Auto CQ afterwards is left to the
+  operator.
+- **Auto Call** (`StationSettings.autoCall`): while checked, Tx armed,
+  idle, and still on Tx1, the first Band Activity decode that's
+  someone else's CQ (`isCqMessage`, not addressed to us) auto-fills DX
+  Call and auto-sends one reply (Tx2) -- it does not auto-advance
+  through the rest of the exchange.
+- Mutually exclusive, same as the real app's own
+  `on_cbAutoCQ_toggled`/`on_cbAutoCall_toggled`: checking one unchecks
+  and disables the other.
+- **Hold Tx Freq** (`StationSettings.holdTxFreq`): this port has no
+  separate Rx/Tx frequency (one `currentRxFrequencyHz` drives both, see
+  the RF Pwr slider's own write-up above), so tapping a Band Activity
+  decode -- already this port's touch equivalent of the real app's
+  double-click-on-a-call -- now also moves that shared frequency to the
+  tapped station's own, same as a real double-click; checking this
+  keeps it fixed instead.
+- **Tx even/1st** (`StationSettings.txFirst`): a new three-arg
+  `SlotTiming.nextSlotBoundaryMillis(now, periodSeconds, Boolean
+  wantEvenSlot)` overload (covered by a new `SlotTimingTest` case) skips
+  forward one extra period if the next boundary's own UTC slot index
+  doesn't have the requested parity. Threaded through a new
+  `TxEngine.send(..., Boolean wantEvenSlot, listener)` overload, read
+  from `sendTx`'s single shared call site for all manual Tx1-6 sends --
+  this is standard two-way FT8 behavior (one station transmits in even
+  periods, the other odd, so replies don't collide), not a niche
+  feature, so it applies uniformly rather than only to Auto CQ's own
+  repeat loop. `startTune` is unaffected (continuous carrier, no
+  message content to sequence), matching the real app.
+
+Verified on-device: all four checkboxes render in the new row,
+persist, and Auto CQ/Auto Call's mutual exclusivity (checking one
+greys out and unchecks the other, in both directions) was confirmed
+live via screenshots. `./gradlew test` (including the new
+`nextSlotBoundaryWithParityPicksTheRequestedSlot` case) passes.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against

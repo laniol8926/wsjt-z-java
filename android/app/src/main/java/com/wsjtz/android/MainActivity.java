@@ -341,7 +341,51 @@ public final class MainActivity extends AppCompatActivity {
         setUpWaterfall();
         setUpBandSpinner();
         setUpRfPowerSlider();
+        setUpAutomationRow();
         applySwlMode(StationSettings.swlMode(this));
+    }
+
+    /**
+     * Auto CQ / Auto Call / Hold Tx Freq / Tx even-1st (real app:
+     * cbAutoCQ/cbAutoCall/cbHoldTxFreq/txFirstCheckBox). Auto CQ and Auto
+     * Call are mutually exclusive, same as the real app's own
+     * on_cbAutoCQ_toggled/on_cbAutoCall_toggled -- checking one unchecks
+     * and disables the other. Hold Tx Freq and Tx even/1st are plain,
+     * independent persisted checkboxes read elsewhere ({@link
+     * #trackFrequencyOf}, {@link #sendTx}).
+     */
+    private void setUpAutomationRow() {
+        CheckBox cbAutoCq = findViewById(R.id.cbAutoCq);
+        CheckBox cbAutoCall = findViewById(R.id.cbAutoCall);
+        CheckBox cbHoldTxFreq = findViewById(R.id.cbHoldTxFreq);
+        CheckBox cbTxFirst = findViewById(R.id.cbTxFirst);
+
+        cbAutoCq.setChecked(StationSettings.autoCq(this));
+        cbAutoCall.setChecked(StationSettings.autoCall(this));
+        cbAutoCall.setEnabled(!cbAutoCq.isChecked());
+        cbAutoCq.setEnabled(!cbAutoCall.isChecked());
+        cbHoldTxFreq.setChecked(StationSettings.holdTxFreq(this));
+        cbTxFirst.setChecked(StationSettings.txFirst(this));
+
+        cbAutoCq.setOnCheckedChangeListener((button, checked) -> {
+            StationSettings.setAutoCq(this, checked);
+            cbAutoCall.setEnabled(!checked);
+            if (checked) {
+                cbAutoCall.setChecked(false);
+                maybeAutoCq();
+            }
+        });
+        cbAutoCall.setOnCheckedChangeListener((button, checked) -> {
+            StationSettings.setAutoCall(this, checked);
+            cbAutoCq.setEnabled(!checked);
+            if (checked) {
+                cbAutoCq.setChecked(false);
+            }
+        });
+        cbHoldTxFreq.setOnCheckedChangeListener((button, checked) ->
+                StationSettings.setHoldTxFreq(this, checked));
+        cbTxFirst.setOnCheckedChangeListener((button, checked) ->
+                StationSettings.setTxFirst(this, checked));
     }
 
     /**
@@ -774,6 +818,7 @@ public final class MainActivity extends AppCompatActivity {
         runOnUiThread(() -> {
             bandActivityDecodes.add(decode);
             maybeForceCallFirst(decode);
+            maybeAutoCall(decode);
             renderBandActivity();
         });
     }
@@ -804,6 +849,58 @@ public final class MainActivity extends AppCompatActivity {
         dxCallEditText.setText(caller);
         selectTxSlot(1); // Tx2: reply to their call
         Toast.makeText(this, "Calling CQ forces Call 1st: answering " + caller, Toast.LENGTH_SHORT).show();
+    }
+
+    /**
+     * Main screen's "Auto Call" checkbox: the real app's cbAutoCall drives a
+     * full auto-sequencer with PSK-spotted priority and pileup filtering --
+     * well beyond this port. The scoped-down real subset implemented here:
+     * the first decoded CQ from anyone else (not addressed to us) while
+     * idle on Tx1 auto-fills DX Call and auto-sends one reply (Tx2); it
+     * does not auto-advance through the rest of the exchange, same "answer
+     * automatically, then hand back to the operator" framing as
+     * {@link #maybeForceCallFirst}. Mutually exclusive with Auto CQ.
+     */
+    private void maybeAutoCall(SlotDecode decode) {
+        if (!StationSettings.autoCall(this) || !btnEnableTx.isChecked() || txEngine.isTransmitting()) {
+            return;
+        }
+        if (txRadioButtons.isEmpty() || !txRadioButtons.get(0).isChecked()) {
+            return;
+        }
+        String myCall = StationSettings.myCall(this);
+        if (myCall.isEmpty() || isForUs(decode.message, myCall) || !isCqMessage(decode.message, false)) {
+            return;
+        }
+        String caller = extractCallsign(decode.message, myCall);
+        if (caller == null) {
+            return;
+        }
+        dxCallEditText.setText(caller);
+        selectTxSlot(1); // Tx2: reply to their CQ
+        Toast.makeText(this, "Auto Call: calling " + caller, Toast.LENGTH_SHORT).show();
+        sendTx(1, txMacroEditTexts.get(1).getText().toString());
+    }
+
+    /**
+     * Main screen's "Auto CQ" checkbox: the real app's cbAutoCQ drives the
+     * same full auto-sequencer as Auto Call. The scoped-down real subset
+     * implemented here: automatically repeats sending Tx1 (CQ) every period
+     * while this is checked, Tx is armed, and Tx1 is still the selected
+     * slot -- a real, continuous CQ loop, not a stub. Answering a caller
+     * (via {@link #maybeForceCallFirst}, already auto-enabled whenever Tx1
+     * is selected) naturally breaks the loop by switching away from Tx1;
+     * restarting it afterwards is left to the operator, same scoped-down
+     * framing as Auto Call. Mutually exclusive with Auto Call.
+     */
+    private void maybeAutoCq() {
+        if (!StationSettings.autoCq(this) || !btnEnableTx.isChecked() || txEngine.isTransmitting()) {
+            return;
+        }
+        if (txRadioButtons.isEmpty() || !txRadioButtons.get(0).isChecked()) {
+            return;
+        }
+        sendTx(0, txMacroEditTexts.get(0).getText().toString());
     }
 
     /** Set from the WSJT-Z Settings tab's Ignore List. */
@@ -1081,7 +1178,11 @@ public final class MainActivity extends AppCompatActivity {
      * Tapping a Band Activity line both tracks its frequency (above) and
      * acts as this port's touch equivalent of the real app's
      * double-click-on-a-call: sets DX Call, and -- Settings/General's
-     * "Double-click on call sets Tx enable" -- arms Tx too.
+     * "Double-click on call sets Tx enable" -- arms Tx too. Also moves Tx
+     * (this port has no separate Rx/Tx frequency, see the RF Pwr slider's
+     * own neighboring comment for the equivalent note) to the tapped
+     * station's own frequency, same as the real app's double-click --
+     * unless "Hold Tx Freq" is checked, which keeps it fixed.
      */
     private void trackFrequencyOf(String tappedLine) {
         Matcher m = DECODE_LINE.matcher(tappedLine);
@@ -1096,6 +1197,12 @@ public final class MainActivity extends AppCompatActivity {
             if (StationSettings.quickCall(this) && !btnEnableTx.isChecked()) {
                 btnEnableTx.setChecked(true);
             }
+        }
+
+        if (!StationSettings.holdTxFreq(this)) {
+            currentRxFrequencyHz = freq;
+            updateWaterfallFreqLabel();
+            engine.setSingleDecode(StationSettings.singleDecode(this), currentRxFrequencyHz);
         }
 
         List<SlotDecode> matching = new ArrayList<>();
@@ -1210,6 +1317,7 @@ public final class MainActivity extends AppCompatActivity {
         }
 
         txEngine.send(currentMode, message, currentRxFrequencyHz, StationSettings.txWatchdogMinutes(this),
+                StationSettings.txFirst(this),
                 new TxEngine.Listener() {
                     @Override
                     public void onTxScheduled(String msg, long startAtEpochMillis) {
@@ -1229,6 +1337,7 @@ public final class MainActivity extends AppCompatActivity {
                         if (isSentAsFreeTextOrSeventyThree(msg) && StationSettings.disableTxOn73(MainActivity.this)) {
                             btnEnableTx.setChecked(false);
                         }
+                        maybeAutoCq();
                     }
 
                     @Override

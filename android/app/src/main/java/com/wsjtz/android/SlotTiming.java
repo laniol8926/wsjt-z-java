@@ -26,9 +26,26 @@ final class SlotTiming {
 
     /** The smallest multiple of periodSeconds (in millis) that is >= nowMillis. */
     static long nextSlotBoundaryMillis(long nowMillis, double periodSeconds) {
+        return nextSlotBoundaryMillis(nowMillis, periodSeconds, null);
+    }
+
+    /**
+     * Same as the two-arg form, but when {@code wantEvenSlot} is non-null,
+     * skips forward one extra period if the next boundary's own UTC slot
+     * index (periods since the epoch) doesn't have the requested parity --
+     * the real app's "Tx even/1st" checkbox (txFirstCheckBox).
+     */
+    static long nextSlotBoundaryMillis(long nowMillis, double periodSeconds, Boolean wantEvenSlot) {
         long periodMillis = Math.round(periodSeconds * 1000);
         long rem = nowMillis % periodMillis;
-        return rem == 0 ? nowMillis : nowMillis + (periodMillis - rem);
+        long boundary = rem == 0 ? nowMillis : nowMillis + (periodMillis - rem);
+        if (wantEvenSlot != null) {
+            boolean isEven = (boundary / periodMillis) % 2 == 0;
+            if (isEven != wantEvenSlot) {
+                boundary += periodMillis;
+            }
+        }
+        return boundary;
     }
 
     static int samplesForPeriod(double periodSeconds) {

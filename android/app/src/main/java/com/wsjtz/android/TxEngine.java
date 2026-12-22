@@ -73,6 +73,11 @@ final class TxEngine {
     }
 
     void send(String mode, String message, int f0Hz, int watchdogMinutes, Listener listener) {
+        send(mode, message, f0Hz, watchdogMinutes, null, listener);
+    }
+
+    /** {@code wantEvenSlot}: the main screen's "Tx even/1st" checkbox; null means no constraint (used by {@link #startTune}, which has no message content to sequence). */
+    void send(String mode, String message, int f0Hz, int watchdogMinutes, Boolean wantEvenSlot, Listener listener) {
         if (!transmitting.compareAndSet(false, true)) {
             listener.onTxError("Already transmitting");
             return;
@@ -98,7 +103,7 @@ final class TxEngine {
         }
 
         double periodSeconds = SlotTiming.periodSecondsForMode(mode);
-        long startAt = SlotTiming.nextSlotBoundaryMillis(System.currentTimeMillis(), periodSeconds);
+        long startAt = SlotTiming.nextSlotBoundaryMillis(System.currentTimeMillis(), periodSeconds, wantEvenSlot);
         mainHandler.post(() -> listener.onTxScheduled(message, startAt));
 
         abortRequested = false;
