@@ -17,6 +17,8 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdarg.h>
+#include <android/log.h>
 #include <hamlib/rig.h>
 
 // rig_list_foreach() only sees backends that have actually registered their
@@ -24,6 +26,42 @@
 // rig_load_all_backends() once first. Guarded so repeat Settings visits
 // don't keep clearing/rebuilding Hamlib's internal model hash table.
 static int g_backends_loaded = 0;
+
+// Routes Hamlib's own rig_debug() output to logcat so a failed rig_open()
+// (a bare "rig_open failed" on the Java side, no further detail) can be
+// root-caused from the real CAT exchange Hamlib attempted, not guessed at.
+static int android_log_debug_cb(enum rig_debug_level_e level, rig_ptr_t user_data, const char *fmt, va_list ap)
+{
+    (void) user_data;
+    int prio = ANDROID_LOG_VERBOSE;
+    switch (level)
+    {
+        case RIG_DEBUG_BUG:
+        case RIG_DEBUG_ERR:
+            prio = ANDROID_LOG_ERROR;
+            break;
+        case RIG_DEBUG_WARN:
+            prio = ANDROID_LOG_WARN;
+            break;
+        default:
+            prio = ANDROID_LOG_DEBUG;
+            break;
+    }
+    __android_log_vprint(prio, "hamlib_jni", fmt, ap);
+    return RIG_OK;
+}
+
+static int g_debug_installed = 0;
+
+static void ensure_debug_logging(void)
+{
+    if (!g_debug_installed)
+    {
+        rig_set_debug_callback(android_log_debug_cb, NULL);
+        rig_set_debug(RIG_DEBUG_TRACE);
+        g_debug_installed = 1;
+    }
+}
 
 #define MAX_RIG_MODELS 600
 
@@ -78,6 +116,8 @@ JNIEXPORT jlong JNICALL
 Java_com_wsjtz_android_rig_HamlibNative_nativeOpen(JNIEnv *env, jclass clazz,
         jint model, jstring jhost, jint port)
 {
+    ensure_debug_logging();
+
     const char *host = (*env)->GetStringUTFChars(env, jhost, NULL);
     char pathname[64];
     snprintf(pathname, sizeof(pathname), "%s:%d", host, (int) port);

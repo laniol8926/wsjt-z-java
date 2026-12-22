@@ -32,7 +32,14 @@ final class HamlibLoopbackBridge implements AutoCloseable {
     private volatile boolean closed;
 
     HamlibLoopbackBridge() throws IOException {
-        serverSocket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+        // Bind the literal IPv4 loopback, not InetAddress.getLoopbackAddress()
+        // (resolves to the IPv6 ::1 on this device): hamlib_jni.c's
+        // nativeOpen hands Hamlib the literal string "127.0.0.1:<port>", and
+        // a client connecting to 127.0.0.1 can't reach a server listening
+        // only on ::1 -- confirmed on-device via rig_set_debug_callback
+        // logging, which showed network_open() getting ECONNREFUSED against
+        // a port this class had just bound and was already listening on.
+        serverSocket = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"));
         port = serverSocket.getLocalPort();
     }
 

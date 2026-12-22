@@ -11,6 +11,14 @@
          needs no storage permission for files this app owns itself. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
+    <!-- Radio tab's Hamlib path (HamlibLoopbackBridge) relays native Hamlib's
+         CAT I/O through a 127.0.0.1-only ServerSocket, since Hamlib's own
+         rig_open() wants a real serial device or network address, and
+         Android has neither for a USB-serial chip without root. Android
+         requires this permission to create any socket() at all, including
+         one that never leaves the loopback interface. Without it,
+         ServerSocket's constructor fails with "socket failed: EPERM". -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="true"

@@ -1569,13 +1569,10 @@ what *decodes* the bytes changes.
 **Verified so far**: the full chain builds -- cross-compiled
 `libhamlib.a`, the JNI shim linking against it, the Java wiring, and
 `./gradlew :app:assembleDebug` -- and installs cleanly on the test
-phone with `libhamlib_jni.so` correctly packaged into the APK. **Not
-yet verified**: an actual CAT round-trip against real hardware --
-neither the RS-978 nor the QMX was plugged in during this session, so
-`rig_open()`'s real network-connect-through-the-bridge path and the
-mcHF retry logic haven't been exercised against an actual radio yet.
-That's the natural next step once either rig is connected,
-watchdog-protected the same way the existing Tx engine is.
+phone with `libhamlib_jni.so` correctly packaged into the APK. The
+actual CAT round-trip against real hardware (the RS-978/mcHF) is now
+verified too -- see "real CAT against real hardware" further down,
+which root-caused and fixed two bugs that were blocking it.
 
 ### Phase 19 continued — every Hamlib rig (not a hand-picked few), Band selection with CAT retune, and waterfall gain/zero/clear controls
 
@@ -1665,9 +1662,69 @@ rigs across the full 334-entry list by substring; the Band spinner
 sits under Band Activity and updates its frequency readout
 immediately (confirmed 40m -> "7.074 MHz"); real FT8 decodes flow into
 Band Activity while all of this is exercised; the gain slider visibly
-changes the waterfall's color saturation. Not yet verified: an actual
-CAT retune against real hardware (same gap as the section above --
-no rig was plugged in this session).
+changes the waterfall's color saturation. The CAT retune itself is now
+verified against real hardware too -- see the next section.
+
+### Phase 19 continued — Rig is a selection list, not a search box; real CAT against real hardware
+
+The user corrected two things this round, both against direct evidence
+they provided. First, `~/radio.png` (a screenshot of the real desktop
+Settings > Radio dialog): its "Rig:" field is one combo box, a plain
+selection list, not a search box. Settings > Radio's RadioGroup
+(None/Yaesu/Kenwood/Hamlib) plus a separate Hamlib `AutoCompleteTextView`
+search collapsed into a single `Spinner` covering all three protocols
+and all 334 Hamlib models in one alphabetically-sorted list -- tap to
+open, scroll, tap to select, matching the real combo box exactly.
+
+Second, the user plugged in the real mcHF/RS-978 and hit "failed to
+open serial port: socket failed: EPERM (Operation not permitted)" the
+moment they picked Hamlib and tapped Connect -- the first time this
+port's Hamlib path had ever been exercised against real hardware.
+Chasing it down surfaced two real, separate bugs stacked on top of each
+other:
+
+1. **Missing `INTERNET` permission.** `HamlibRigProtocol` doesn't talk
+   to Hamlib's C code directly -- Hamlib wants a real serial device or
+   network address, and Android has neither for a USB-serial chip
+   without root, so `HamlibLoopbackBridge` listens on a `127.0.0.1`
+   `ServerSocket` and relays raw bytes to/from the real
+   `UsbSerialPort`, while `hamlib_jni.c`'s `nativeOpen` points Hamlib's
+   `rig_pathname` at that loopback `host:port` (confirmed from
+   Hamlib's own `rig_open()`: a `host:port`-shaped pathname is
+   auto-detected and switches the port to `RIG_PORT_NETWORK`
+   transparently to any backend). Android requires the `INTERNET`
+   permission to create a socket at all, even one that never leaves
+   loopback -- without it, `ServerSocket`'s own constructor throws
+   exactly that `EPERM`. Added `<uses-permission
+   android:name="android.permission.INTERNET" />` to
+   `AndroidManifest.xml`.
+2. **IPv4/IPv6 loopback mismatch**, found only after fixing #1
+   uncovered a second failure underneath it (`rig_open failed`, no
+   further detail from the Java side). Added a `rig_set_debug_callback`
+   routing Hamlib's own trace-level logging to logcat
+   (`hamlib_jni.c`'s new `android_log_debug_cb`/`ensure_debug_logging`)
+   to see what Hamlib's `network_open()` actually did --  it showed
+   `connect to 127.0.0.1:<port> failed ... Connection refused`, against
+   a port `HamlibLoopbackBridge` had already bound and was listening
+   on. Root cause: `HamlibLoopbackBridge` bound
+   `InetAddress.getLoopbackAddress()`, which resolves to the IPv6
+   `::1` on this device, while `hamlib_jni.c` hands Hamlib the literal
+   string `"127.0.0.1:<port>"` -- two different loopback stacks, so a
+   client connecting to the IPv4 literal found nothing listening there
+   even though the IPv6 side was. Fixed by binding
+   `InetAddress.getByName("127.0.0.1")` explicitly instead.
+
+**Verified against real hardware** (RS-978/mcHF, VID 0483/PID 5732)
+after both fixes: Settings > Radio's Connect succeeded ("Serial Port:
+Connected"), Test CAT read back the rig's real live dial frequency/mode
+("7.074 MHz USB"), and selecting 40m on the main screen's Band spinner
+sent a real `rig_set_freq` over the live USB connection -- logcat
+confirms Hamlib's `ft847_set_freq` encoded 7074000 Hz, wrote the real
+5-byte FT-847-style CAT frame (`00 70 74 00 01`) to the actual USB
+serial port, and `rig_set_freq` returned `RIG_OK`. This is the first
+confirmed real-hardware CAT round-trip in this entire Android port --
+closes the gap both the Hamlib section above and the previous
+subsection left open.
 
 ## Verification methodology
 
