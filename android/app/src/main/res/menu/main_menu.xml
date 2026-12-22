@@ -20,13 +20,13 @@
         </menu>
     </item>
     <!-- Mirrors the real mainwindow.ui's menuView exactly (widgets/mainwindow.ui).
-         Color highlighting scheme/SWL Mode/Dark mode are real; the rest depend on
-         systems this port doesn't have (a waterfall/spectrum display, astronomical
-         data, QSY automation, contest/fox logs, PSK Reporter, a logbook) and are
-         shown disabled, same as every other menu in this app. -->
+         Color highlighting scheme/SWL Mode/Dark mode/Waterfall are real; the rest
+         depend on systems this port doesn't have (astronomical data, QSY
+         automation, contest/fox logs, PSK Reporter, a logbook) and are shown
+         disabled, same as every other menu in this app. -->
     <item android:id="@+id/menu_view" android:title="View">
         <menu>
-            <item android:id="@+id/menu_view_waterfall" android:title="Waterfall" android:enabled="false" />
+            <item android:id="@+id/menu_view_waterfall" android:title="Waterfall" android:checkable="true" />
             <item android:id="@+id/menu_view_astronomical" android:title="Astronomical data" android:enabled="false" android:checkable="true" />
             <item android:id="@+id/menu_view_msg_averaging" android:title="Message averaging" android:enabled="false" />
             <item android:id="@+id/menu_view_qsy_creator" android:title="QSY Message Creator" android:enabled="false" />

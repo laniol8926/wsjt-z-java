@@ -173,6 +173,27 @@
         </LinearLayout>
     </ScrollView>
 
+    <!-- View > Waterfall: real app's WideGraph, condensed into one strip
+         (there's no room for a second window on a phone). Hidden unless
+         toggled on, same as Mini hides pwrRow/qsoTabs above. -->
+    <LinearLayout
+        android:id="@+id/waterfallContainer"
+        android:orientation="vertical"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+        <TextView
+            android:id="@+id/waterfallFreqLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:paddingStart="5dp"
+            android:textSize="11sp" />
+        <com.wsjtz.android.WaterfallView
+            android:id="@+id/waterfallView"
+            android:layout_width="match_parent"
+            android:layout_height="140dp" />
+    </LinearLayout>
+
     <!-- Bottom control row - mirrors the real app's own bottom button row
          (CQ only, Log QSO, Stop, Monitor, Erase, Decode, Enable Tx, Halt Tx,
          Tune, Pounce, Menus, Mini), placed just above the status bar like

@@ -186,10 +186,12 @@ public final class SettingsActivity extends AppCompatActivity {
             "Double-click on call sets Tx enable", "Disable Tx after sending 73",
             "Calling CQ forces Call 1st", "Alternate F1-F6 bindings", "CW ID after 73",
             "Enable VHF and submode features", "Allow Tx frequency changes while transmitting",
-            "Single decode", "Decode after EME delay"
+            "Decode after EME delay"
         }) {
             addDisabledCheckbox(page, label);
         }
+        addCheckbox(page, "Single decode", StationSettings.singleDecode(this),
+                checked -> StationSettings.setSingleDecode(this, checked));
         addDisabledRow(page, "Tx watchdog: 3 minutes");
         addDisabledRow(page, "Periodic CW ID Interval: 0");
     }

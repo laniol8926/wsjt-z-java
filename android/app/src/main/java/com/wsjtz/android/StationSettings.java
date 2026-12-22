@@ -44,6 +44,8 @@ final class StationSettings {
     private static final String KEY_SHOW_DISTANCE = "show_distance";
     private static final String KEY_SHOW_BEARING = "show_bearing";
     private static final String KEY_MILES = "miles";
+    private static final String KEY_SINGLE_DECODE = "single_decode";
+    private static final String KEY_WATERFALL_VISIBLE = "waterfall_visible";
     private static final String KEY_IGNORE_LIST_RESET_MINUTES = "ignore_list_reset_minutes";
     private static final String KEY_IGNORE_LIST_LAST_RESET = "ignore_list_last_reset";
     private static final String KEY_RIG_PROTOCOL = "rig_protocol";
@@ -293,6 +295,24 @@ final class StationSettings {
 
     static void setMiles(Context context, boolean value) {
         prefs(context).edit().putBoolean(KEY_MILES, value).apply();
+    }
+
+    /** Real app default: false (Configuration::single_decode_, "SingleDecode" setting) -- decode just a window around the Rx frequency instead of the whole passband. */
+    static boolean singleDecode(Context context) {
+        return prefs(context).getBoolean(KEY_SINGLE_DECODE, false);
+    }
+
+    static void setSingleDecode(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_SINGLE_DECODE, value).apply();
+    }
+
+    /** View > Waterfall visibility, mirroring the Menus/Mini checkboxes' own persistence. */
+    static boolean waterfallVisible(Context context) {
+        return prefs(context).getBoolean(KEY_WATERFALL_VISIBLE, false);
+    }
+
+    static void setWaterfallVisible(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_WATERFALL_VISIBLE, value).apply();
     }
 
     /** Settings/Colors' "Reset Highlighting" -- matches the real app's reset_highlighting_to_defaults_push_button: restores every highlight checkbox's default state, not any decode/session data. */

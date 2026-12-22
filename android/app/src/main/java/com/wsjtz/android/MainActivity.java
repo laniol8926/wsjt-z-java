@@ -85,6 +85,10 @@ public final class MainActivity extends AppCompatActivity {
     private TextView statusBarText;
     private ToggleButton btnMonitor;
     private MaterialToolbar toolbar;
+    private WaterfallView waterfallView;
+    private TextView waterfallFreqLabel;
+    private View waterfallContainer;
+    private int currentRxFrequencyHz = 1500;
 
     // Grouped for View > Mini (on_cbMini_toggled in the real mainwindow.cpp).
     private View pwrRow;
@@ -209,7 +213,37 @@ public final class MainActivity extends AppCompatActivity {
         setUpQsoTabs();
         buildTxMacroRows();
         setUpMenusAndMiniCheckboxes();
+        setUpWaterfall();
         applySwlMode(StationSettings.swlMode(this));
+    }
+
+    /**
+     * View > Waterfall: real app's WideGraph condensed into one embeddable
+     * strip. Tapping it sets the Rx frequency this port decodes around --
+     * the real "see what's active, pick a clear spot" job a waterfall does,
+     * and (with Settings > General > "Single decode" also on) what narrows
+     * the decode engine's own search window.
+     */
+    private void setUpWaterfall() {
+        waterfallView = findViewById(R.id.waterfallView);
+        waterfallFreqLabel = findViewById(R.id.waterfallFreqLabel);
+        waterfallContainer = findViewById(R.id.waterfallContainer);
+        waterfallView.configure(3000.0);
+        waterfallContainer.setVisibility(StationSettings.waterfallVisible(this) ? View.VISIBLE : View.GONE);
+        updateWaterfallFreqLabel();
+
+        waterfallView.setOnFrequencySelected(freqHz -> {
+            currentRxFrequencyHz = freqHz;
+            updateWaterfallFreqLabel();
+            engine.setSingleDecode(StationSettings.singleDecode(this), currentRxFrequencyHz);
+        });
+
+        engine.setWaterfallListener(db -> runOnUiThread(() -> waterfallView.pushRow(db)));
+        engine.setSingleDecode(StationSettings.singleDecode(this), currentRxFrequencyHz);
+    }
+
+    private void updateWaterfallFreqLabel() {
+        waterfallFreqLabel.setText("Tx: " + currentRxFrequencyHz + " Hz");
     }
 
     /** View > Menus and View > Mini also live here as always-reachable bottom checkboxes, mirroring cbMenus/cbMini in the real mainwindow.ui -- toggling Menus can hide the toolbar these live under the overflow of. */
@@ -257,6 +291,7 @@ public final class MainActivity extends AppCompatActivity {
         refreshWorkedIndex(); // picks up a wsjtx_log.adi pushed onto the phone while this app was backgrounded
         renderBandActivity();
         applySwlMode(StationSettings.swlMode(this)); // picks up a Switch To/Clone Into/Reset from Configurations
+        engine.setSingleDecode(StationSettings.singleDecode(this), currentRxFrequencyHz); // picks up a Settings/General change
     }
 
     private void refreshWorkedIndex() {
@@ -554,6 +589,7 @@ public final class MainActivity extends AppCompatActivity {
     public boolean onPrepareOptionsMenu(Menu menu) {
         menu.findItem(R.id.menu_view_swl_mode).setChecked(StationSettings.swlMode(this));
         menu.findItem(R.id.menu_view_dark_mode).setChecked(StationSettings.darkMode(this));
+        menu.findItem(R.id.menu_view_waterfall).setChecked(StationSettings.waterfallVisible(this));
         return super.onPrepareOptionsMenu(menu);
     }
 
@@ -588,6 +624,13 @@ public final class MainActivity extends AppCompatActivity {
             item.setChecked(enabled);
             StationSettings.setSwlMode(this, enabled);
             applySwlMode(enabled);
+            return true;
+        }
+        if (id == R.id.menu_view_waterfall) {
+            boolean enabled = !item.isChecked();
+            item.setChecked(enabled);
+            StationSettings.setWaterfallVisible(this, enabled);
+            waterfallContainer.setVisibility(enabled ? View.VISIBLE : View.GONE);
             return true;
         }
         if (id == R.id.menu_view_dark_mode) {

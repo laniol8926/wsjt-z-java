@@ -36,6 +36,9 @@ final class SlotCaptureEngine {
 
     private volatile String mode;
     private volatile AudioDeviceInfo preferredDevice;
+    private volatile Consumer<double[]> waterfallListener;
+    private volatile boolean singleDecode;
+    private volatile int rxFrequencyHz = 1500;
     private AudioRecord audioRecord;
     private Thread captureThread;
     private Thread schedulerThread;
@@ -62,6 +65,17 @@ final class SlotCaptureEngine {
     /** Null means system default input routing (this port's original behavior). */
     void setPreferredAudioDevice(AudioDeviceInfo device) {
         this.preferredDevice = device;
+    }
+
+    /** View > Waterfall: called once per slot with a dB-per-bin spectrum row, regardless of whether anything decoded. Null to stop receiving rows. */
+    void setWaterfallListener(Consumer<double[]> listener) {
+        this.waterfallListener = listener;
+    }
+
+    /** Settings > General > "Single decode": narrows decoding to a window around rxFrequencyHz instead of the whole passband (real app: Configuration::single_decode()). */
+    void setSingleDecode(boolean enabled, int rxFrequencyHz) {
+        this.singleDecode = enabled;
+        this.rxFrequencyHz = rxFrequencyHz;
     }
 
     /** Lets MainActivity resync the Monitor toggle's checked state after re-inflating it (e.g. a rotation), without re-triggering start()/stop(). */
@@ -165,13 +179,30 @@ final class SlotCaptureEngine {
             samples[i] = snapshot[i];
         }
 
+        Consumer<double[]> waterfall = waterfallListener;
+        if (waterfall != null) {
+            waterfall.accept(WaterfallSpectrum.computeDb(samples, 3000.0));
+        }
+
+        boolean single = singleDecode;
+        int rxFreq = rxFrequencyHz;
+        // Real app (Configuration::single_decode()): decode just a window around
+        // the Rx frequency instead of the whole passband, for a faster single-
+        // signal-focused pass during a QSO rather than a full-band scan.
+        double ft8Nfa = single ? Math.max(100, rxFreq - 100) : 100;
+        double ft8Nfb = single ? Math.min(3000, rxFreq + 100) : 3000;
+        double ft4Nfa = single ? Math.max(300, rxFreq - 100) : 300;
+        double ft4Nfb = single ? Math.min(3000, rxFreq + 100) : 3000;
+
         if ("FT8".equals(activeMode)) {
-            List<Ft8BatchDecoder.Decode> decodes = Ft8BatchDecoder.decode(samples, 100, 3000, 1.3, 1500, 100);
+            List<Ft8BatchDecoder.Decode> decodes =
+                    Ft8BatchDecoder.decode(samples, ft8Nfa, ft8Nfb, 1.3, rxFreq, 100);
             for (Ft8BatchDecoder.Decode d : decodes) {
                 listener.accept(new SlotDecode(hhmmss, activeMode, d.snr, d.dtSeconds, d.freqHz, d.message));
             }
         } else {
-            List<Ft4BatchDecoder.Decode> decodes = Ft4BatchDecoder.decode(samples, 300, 3000, 1.2, 1500, 100);
+            List<Ft4BatchDecoder.Decode> decodes =
+                    Ft4BatchDecoder.decode(samples, ft4Nfa, ft4Nfb, 1.2, rxFreq, 100);
             for (Ft4BatchDecoder.Decode d : decodes) {
                 listener.accept(new SlotDecode(hhmmss, activeMode, d.nSnr, null, d.freqHz, d.message));
             }

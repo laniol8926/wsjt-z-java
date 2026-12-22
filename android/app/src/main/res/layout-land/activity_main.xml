@@ -188,6 +188,25 @@
         </LinearLayout>
     </LinearLayout>
 
+    <!-- View > Waterfall: same strip as portrait, spanning both columns above. -->
+    <LinearLayout
+        android:id="@+id/waterfallContainer"
+        android:orientation="vertical"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+        <TextView
+            android:id="@+id/waterfallFreqLabel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fontFamily="monospace"
+            android:paddingStart="5dp"
+            android:textSize="11sp" />
+        <com.wsjtz.android.WaterfallView
+            android:id="@+id/waterfallView"
+            android:layout_width="match_parent"
+            android:layout_height="100dp" />
+    </LinearLayout>
+
     <!-- Bottom control row: same full-width horizontal-scroll strip as
          portrait, spanning both columns above. -->
     <HorizontalScrollView
