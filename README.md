@@ -1362,6 +1362,50 @@ itself.
   destructive/unwanted action and blocked it outright, which is the
   correct call for anything that can key a real transmitter.
 
+### Phase 19 continued — real Tune
+
+`btnTune` existed in the layout from early on but was hardcoded
+`android:enabled="false"` -- a plain, unwired `Button` placeholder,
+same as `btnEnableTx`/`btnHaltTx` were before the Tx/PTT engine landed.
+With a real `TxEngine` now in place, wiring it for real needed only
+one new capability: a continuous, unmodulated tone, not a scheduled
+message.
+
+- **Real semantics, checked against `mainwindow.cpp`**:
+  `on_tuneButton_clicked` sends a steady single tone (`itone[0]=0`,
+  i.e. the carrier at the Tx frequency itself, no symbol modulation)
+  for as long as the button stays checked -- unlike a message Tx, it
+  isn't scheduled to a slot boundary and has no fixed duration. That's
+  exactly what antenna tuners need: a continuous carrier to tune
+  against, not a burst.
+- **`TxEngine.startTune`/`stopTune` (via `abort()`)**: generates one
+  second of a pure sine at the current Tx frequency and loops it at
+  the hardware level (`AudioTrack.setLoopPoints(..., -1)` on a
+  `MODE_STATIC` track) rather than re-synthesizing or re-writing a
+  buffer on a timer -- glitch-free by construction, since an integer-Hz
+  tone always completes a whole number of cycles in exactly one
+  second, so the loop point lines up on a zero-crossing-consistent
+  phase every time. Keys PTT (if a rig is connected) for the whole
+  run, same watchdog pattern as message Tx -- except here
+  `txWatchdogMinutes` is the *only* bound on how long tuning can run,
+  not just a sanity ceiling, since there's no natural end the way a
+  message's fixed duration provides. Shares `send`'s same "only one Tx
+  at a time" slot: Tune and message Tx can never run concurrently, and
+  `btnHaltTx`/unkeying "Enable Tx" both stop an active Tune exactly
+  like they stop a message Tx, for free.
+- **`btnTune` converted from an inert `Button` to a real
+  `ToggleButton`** (`textOn="Tuning"`/`textOff="Tune"`, both layouts),
+  gated the same way Send is: refuses to start (and reverts its own
+  checked state) unless Enable Tx is already armed. Doesn't persist
+  across rotation/relaunch, matching the real app's own button, which
+  always starts unchecked.
+- Verified: unit tests still green; built, installed, and visually
+  confirmed on-device that `TUNE` now renders as a real, enabled
+  toggle next to Enable Tx/Halt Tx (previously permanently greyed out).
+  Didn't press it to fire a real continuous tone for the same reason
+  noted just above for message Tx -- that's for the user to trigger
+  themselves.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against

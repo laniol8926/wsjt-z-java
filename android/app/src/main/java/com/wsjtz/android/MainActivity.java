@@ -106,7 +106,7 @@ public final class MainActivity extends AppCompatActivity {
     // Grouped for View > SWL Mode -- Tx-related controls.
     private ToggleButton btnEnableTx;
     private Button btnHaltTx;
-    private Button btnTune;
+    private ToggleButton btnTune;
     private ToggleButton btnPounce;
     private EditText dxCallEditText;
 
@@ -244,6 +244,37 @@ public final class MainActivity extends AppCompatActivity {
         btnHaltTx.setOnClickListener(v -> {
             txEngine.abort();
             Toast.makeText(this, "Tx halted", Toast.LENGTH_SHORT).show();
+        });
+
+        btnTune.setChecked(false); // Tune never persists across a rotation/relaunch, matching the real app
+        btnTune.setOnCheckedChangeListener((button, checked) -> {
+            if (checked) {
+                if (!btnEnableTx.isChecked()) {
+                    Toast.makeText(this, "Enable Tx first", Toast.LENGTH_SHORT).show();
+                    btnTune.setChecked(false);
+                    return;
+                }
+                statusBarText.setText("Tuning: " + currentRxFrequencyHz + " Hz");
+                txEngine.startTune(currentRxFrequencyHz, StationSettings.txWatchdogMinutes(this), new TxEngine.TuneListener() {
+                    @Override
+                    public void onTuneFinished(boolean watchdogTriggered) {
+                        statusBarText.setText(engine.isRunning() ? "Rx -- monitoring " + currentMode : "Idle");
+                        btnTune.setChecked(false);
+                        if (watchdogTriggered) {
+                            Toast.makeText(MainActivity.this, "Tx watchdog: Tune stopped after " + StationSettings.txWatchdogMinutes(MainActivity.this) + " min", Toast.LENGTH_LONG).show();
+                        }
+                    }
+
+                    @Override
+                    public void onTuneError(String reason) {
+                        statusBarText.setText(engine.isRunning() ? "Rx -- monitoring " + currentMode : "Idle");
+                        btnTune.setChecked(false);
+                        Toast.makeText(MainActivity.this, "Tune failed: " + reason, Toast.LENGTH_LONG).show();
+                    }
+                });
+            } else if (txEngine.isTransmitting()) {
+                txEngine.abort();
+            }
         });
 
         findViewById(R.id.btnErase).setOnClickListener(v -> {

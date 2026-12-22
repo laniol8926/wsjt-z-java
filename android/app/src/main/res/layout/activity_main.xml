@@ -292,12 +292,12 @@
                 android:layout_height="wrap_content"
                 android:text="Halt Tx" />
 
-            <Button
+            <ToggleButton
                 android:id="@+id/btnTune"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Tune"
-                android:enabled="false" />
+                android:textOn="Tuning"
+                android:textOff="Tune" />
 
             <ToggleButton
                 android:id="@+id/btnPounce"

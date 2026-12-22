@@ -26,7 +26,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>Tx always starts at the next UTC slot boundary for the active mode
  * ({@link SlotTiming}), the same scheduling {@link SlotCaptureEngine} uses
  * for Rx. Only one Tx runs at a time; a second {@link #send} call while one
- * is in flight is rejected rather than queued.
+ * is in flight is rejected rather than queued. {@link #startTune} shares
+ * that same "only one at a time" slot -- Tune and message Tx can never
+ * overlap -- but is otherwise a different kind of Tx: a continuous,
+ * unmodulated tone rather than a scheduled, fixed-duration message.
  */
 final class TxEngine {
     interface Listener {
@@ -36,6 +39,13 @@ final class TxEngine {
         void onTxFinished(String message, boolean watchdogTriggered);
         /** Main thread, if encoding failed or a configured rig couldn't be keyed -- nothing was transmitted. */
         void onTxError(String reason);
+    }
+
+    interface TuneListener {
+        /** Main thread, when tuning stops (abort()/Halt Tx, or the watchdog firing). */
+        void onTuneFinished(boolean watchdogTriggered);
+        /** Main thread, if a configured rig couldn't be keyed -- nothing was transmitted. */
+        void onTuneError(String reason);
     }
 
     private final RigManager rigManager; // nullable -- no rig configured
@@ -106,6 +116,109 @@ final class TxEngine {
                 }
             });
         });
+    }
+
+    /**
+     * Real Tune: a continuous, unmodulated tone at f0Hz -- matching the real
+     * app's own Tune behavior (mainwindow.cpp's {@code on_tuneButton_clicked}
+     * sends a steady single tone, {@code itone[0]=0}, rather than a modulated
+     * message), used for antenna-tuner adjustment. Keys PTT for as long as
+     * tuning runs; runs until {@link #abort()} is called or the watchdog
+     * fires -- there is no fixed duration, so watchdogMinutes is the only
+     * bound here, not just a sanity ceiling like it is for {@link #send}.
+     */
+    void startTune(int f0Hz, int watchdogMinutes, TuneListener listener) {
+        if (!transmitting.compareAndSet(false, true)) {
+            listener.onTuneError("Already transmitting");
+            return;
+        }
+        abortRequested = false;
+        txExecutor.execute(() -> {
+            txThread = Thread.currentThread();
+            TxOutcome outcome = runTune(f0Hz, watchdogMinutes);
+            transmitting.set(false);
+            txThread = null;
+            mainHandler.post(() -> {
+                if (outcome.error != null) {
+                    listener.onTuneError(outcome.error);
+                } else {
+                    listener.onTuneFinished(outcome.watchdogTriggered);
+                }
+            });
+        });
+    }
+
+    private TxOutcome runTune(int f0Hz, int watchdogMinutes) {
+        long watchdogMs = Math.max(1, watchdogMinutes) * 60_000L;
+        boolean keyed = false;
+        AtomicBoolean watchdogFired = new AtomicBoolean(false);
+        Runnable forceStop = () -> {
+            watchdogFired.set(true);
+            abort();
+        };
+        mainHandler.postDelayed(forceStop, watchdogMs);
+        if (rigManager != null) {
+            rigManager.armExternalPttWatchdog(watchdogMs + 2_000);
+        }
+
+        try {
+            if (rigManager != null) {
+                try {
+                    keyed = rigManager.setPttForTx(true);
+                } catch (IOException e) {
+                    return new TxOutcome(false, "PTT key failed: " + e.getMessage());
+                }
+            }
+            playToneLoopUntilAborted(f0Hz);
+        } finally {
+            mainHandler.removeCallbacks(forceStop);
+            if (rigManager != null) {
+                rigManager.disarmExternalPttWatchdog();
+                if (keyed) {
+                    try {
+                        rigManager.setPttForTx(false);
+                    } catch (IOException ignored) {
+                    }
+                }
+            }
+        }
+        return new TxOutcome(watchdogFired.get(), null);
+    }
+
+    private void playToneLoopUntilAborted(int f0Hz) {
+        int sampleRateHz = SlotTiming.SAMPLE_RATE_HZ;
+        int frameCount = sampleRateHz; // exactly 1 second -- always a whole number of cycles of an integer-Hz tone, so the hardware loop point is glitch-free
+        short[] pcm = new short[frameCount];
+        double radiansPerSample = 2.0 * Math.PI * f0Hz / sampleRateHz;
+        for (int i = 0; i < frameCount; i++) {
+            pcm[i] = (short) Math.round(Math.sin(radiansPerSample * i) * Short.MAX_VALUE);
+        }
+
+        AudioTrack track = new AudioTrack.Builder()
+                .setAudioFormat(new AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRateHz)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build())
+                .setBufferSizeInBytes(pcm.length * 2)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build();
+        try {
+            track.write(pcm, 0, pcm.length);
+            track.setLoopPoints(0, frameCount, -1);
+            track.play();
+            while (!abortRequested) {
+                try {
+                    Thread.sleep(200);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        } finally {
+            track.stop();
+            track.release();
+        }
     }
 
     private static final class TxOutcome {
