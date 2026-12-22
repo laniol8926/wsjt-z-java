@@ -485,7 +485,8 @@ public final class SettingsActivity extends AppCompatActivity {
         addNote(page, "Callsigns here are filtered out of Band Activity -- this one is real.");
         addEditableList(page, StationSettings.ignoreList(this),
                 calls -> StationSettings.setIgnoreList(this, calls));
-        addDisabledRow(page, "List reset interval: 0 min");
+        addIntEditText(page, "List reset interval (min, 0 = never)", StationSettings.ignoreListResetMinutes(this),
+                minutes -> StationSettings.setIgnoreListResetMinutes(this, minutes));
 
         addHeader(page, "Debug");
         addDisabledRow(page, "Screen only / File only / Both");

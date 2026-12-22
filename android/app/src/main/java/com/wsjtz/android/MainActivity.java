@@ -8,6 +8,8 @@ import android.graphics.Typeface;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Layout;
 import android.text.Spannable;
 import android.text.SpannableStringBuilder;
@@ -99,6 +101,14 @@ public final class MainActivity extends AppCompatActivity {
     private final List<SlotDecode> bandActivityDecodes = new ArrayList<>();
     private final List<EditText> txMacroEditTexts = new ArrayList<>();
     private String currentMode = "FT8";
+
+    // WSJT-Z tab's "List reset interval": a periodic tick while monitoring,
+    // independent of whether anything actually decodes -- onDecode() only
+    // fires per decode, so a dead band would otherwise starve the check
+    // forever, unlike the real app's own always-running ZProcess() loop.
+    private final Handler ignoreListResetHandler = new Handler(Looper.getMainLooper());
+    private Runnable ignoreListResetTicker;
+    private static final long IGNORE_LIST_RESET_CHECK_MS = 15000;
 
     // Built from AdifLog.readAll() -- Settings/Colors' New Call/New Grid/Worked B4 highlighting.
     private final Set<String> workedCalls = new HashSet<>();
@@ -286,6 +296,11 @@ public final class MainActivity extends AppCompatActivity {
         engine.setPreferredAudioDevice(findPreferredAudioDevice());
         engine.start();
         statusBarText.setText("Rx -- monitoring " + currentMode);
+        ignoreListResetTicker = () -> {
+            StationSettings.maybeAutoResetIgnoreList(this);
+            ignoreListResetHandler.postDelayed(ignoreListResetTicker, IGNORE_LIST_RESET_CHECK_MS);
+        };
+        ignoreListResetHandler.postDelayed(ignoreListResetTicker, IGNORE_LIST_RESET_CHECK_MS);
     }
 
     /** Resolves the device id saved from SettingsActivity to a live AudioDeviceInfo, if still connected. */
@@ -319,6 +334,10 @@ public final class MainActivity extends AppCompatActivity {
     private void stopMonitoring() {
         engine.stop();
         statusBarText.setText("Idle");
+        if (ignoreListResetTicker != null) {
+            ignoreListResetHandler.removeCallbacks(ignoreListResetTicker);
+            ignoreListResetTicker = null;
+        }
     }
 
     @Override

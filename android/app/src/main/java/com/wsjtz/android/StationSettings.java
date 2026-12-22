@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import androidx.appcompat.app.AppCompatDelegate;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -38,6 +39,8 @@ final class StationSettings {
     private static final String KEY_HIGHLIGHT_MY_CALL = "highlight_my_call";
     private static final String KEY_HIGHLIGHT_CQ = "highlight_cq";
     private static final String KEY_HIGHLIGHT_73 = "highlight_73";
+    private static final String KEY_IGNORE_LIST_RESET_MINUTES = "ignore_list_reset_minutes";
+    private static final String KEY_IGNORE_LIST_LAST_RESET = "ignore_list_last_reset";
 
     private StationSettings() {}
 
@@ -108,7 +111,40 @@ final class StationSettings {
     }
 
     static void setIgnoreList(Context context, List<String> calls) {
-        prefs(context).edit().putString(KEY_IGNORE_LIST, joinLines(calls)).apply();
+        prefs(context).edit()
+                .putString(KEY_IGNORE_LIST, joinLines(calls))
+                .putLong(KEY_IGNORE_LIST_LAST_RESET, System.currentTimeMillis())
+                .apply();
+    }
+
+    /** WSJT-Z tab's "List reset interval" -- 0 (real app default) means never. */
+    static int ignoreListResetMinutes(Context context) {
+        return prefs(context).getInt(KEY_IGNORE_LIST_RESET_MINUTES, 0);
+    }
+
+    static void setIgnoreListResetMinutes(Context context, int minutes) {
+        prefs(context).edit().putInt(KEY_IGNORE_LIST_RESET_MINUTES, minutes).apply();
+    }
+
+    /**
+     * Matches mainwindow.cpp's periodic ZProcess check
+     * (m_ignoreListReset vs. ignoreListReset() minutes): once the interval
+     * has elapsed since the list was last changed, clear it. This port has
+     * no equivalent always-running processing loop to hook, so MainActivity
+     * calls this on every decode instead -- the comparison is plain elapsed
+     * wall-clock time either way, so the exact cadence it's checked at
+     * doesn't change the outcome, just how quickly it's noticed.
+     */
+    static void maybeAutoResetIgnoreList(Context context) {
+        int minutes = ignoreListResetMinutes(context);
+        if (minutes <= 0) {
+            return;
+        }
+        long lastReset = prefs(context).getLong(KEY_IGNORE_LIST_LAST_RESET, System.currentTimeMillis());
+        long elapsedMinutes = (System.currentTimeMillis() - lastReset) / 60000L;
+        if (elapsedMinutes >= minutes && !ignoreList(context).isEmpty()) {
+            setIgnoreList(context, Collections.emptyList());
+        }
     }
 
     /** View menu's "Menus" toggle -- matches the real app's own persisted default (checked). */
