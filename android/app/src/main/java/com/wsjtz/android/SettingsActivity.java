@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Typeface;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -18,11 +19,15 @@ import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.tabs.TabLayout;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -49,11 +54,14 @@ public final class SettingsActivity extends AppCompatActivity {
 
     private final Map<Integer, AudioDeviceInfo> deviceByButtonId = new HashMap<>();
     private RadioGroup audioDeviceGroup;
+    private ActivityResultLauncher<String[]> importLogLauncher;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         StationSettings.applyDarkMode(this);
         super.onCreate(savedInstanceState);
+        importLogLauncher = registerForActivityResult(
+                new ActivityResultContracts.OpenDocument(), this::onLogFilePicked);
         setContentView(R.layout.activity_settings);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
@@ -299,8 +307,12 @@ public final class SettingsActivity extends AppCompatActivity {
     private void buildReportingPage(LinearLayout page) {
         addNote(page, "PSK Reporter and the UDP server need network spotting/a local network listener this port doesn't have. Logging itself is real -- the main screen's Log QSO button appends to the same ADIF file this app reads for Colors' New Call/New Grid/Worked B4 highlighting.");
         addHeader(page, "Logging");
-        addDisabledRow(page, "Log file: " + AdifLog.file(this).getAbsolutePath());
-        addNote(page, "Push an existing wsjtx_log.adi to that exact path (adb push, or a file manager) to carry your log over from another WSJT-X/WSJT-Z install -- new QSOs logged here get appended to the same file.");
+        addDisabledRow(page, "Log file: " + AdifLog.DISPLAY_LOCATION);
+        addNote(page, "Visible in any file manager under Downloads, so it's easy to pull off the phone -- not named wsjtx_log.adi on purpose, since Android would silently rename this app's own copy the moment a second file by that exact name showed up there (e.g. one you placed yourself to import). To carry a log over from another WSJT-X/WSJT-Z install, use Import below -- scoped storage means this app can't see a file placed in Downloads by hand under any name.");
+        Button importButton = new Button(this);
+        importButton.setText("Import existing log...");
+        importButton.setOnClickListener(v -> importLogLauncher.launch(new String[] {"*/*"}));
+        page.addView(importButton);
         addDisabledCheckbox(page, "Prompt me to log QSO");
         addDisabledCheckbox(page, "Log automatically (contesting only)");
         addDisabledCheckbox(page, "Convert mode to RTTY");
@@ -327,6 +339,19 @@ public final class SettingsActivity extends AppCompatActivity {
         addDisabledCheckbox(page, "Enable logged contact ADIF broadcast");
         addDisabledRow(page, "Server name or IP address: 127.0.0.1");
         addDisabledRow(page, "Server port number: 2333");
+    }
+
+    /** Import existing log... result: a one-shot read grant on whatever file the user picked, regardless of where scoped storage would otherwise hide it from this app. */
+    private void onLogFilePicked(Uri uri) {
+        if (uri == null) {
+            return;
+        }
+        try {
+            AdifLog.importFrom(this, uri);
+            Toast.makeText(this, "Imported into " + AdifLog.DISPLAY_LOCATION, Toast.LENGTH_LONG).show();
+        } catch (IOException e) {
+            Toast.makeText(this, "Import failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
 
     // ---- Frequencies ------------------------------------------------------

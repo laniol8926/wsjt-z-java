@@ -1,12 +1,22 @@
 package com.wsjtz.android;
 
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Context;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -20,11 +30,13 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Reads/writes wsjtx_log.adi on the phone, in the same ADIF format the real
- * WSJT-X writes, so a log can move between them -- push an existing one here
- * and this app both reads it (Settings/Colors' Worked B4, New Call, New
- * Grid) and appends to it (Log QSO), unlike every other Colors highlight
- * category, which needs a DXCC/country database this port doesn't have.
+ * Reads/writes wsjtx_log.adi in the public Downloads folder (not this
+ * app's private storage) so a file manager can see it directly, and a
+ * log can move between here and a real WSJT-X/WSJT-Z install. Scoped
+ * storage (API 29+, which is what every realistic target device runs)
+ * has no raw filesystem path for another app's view of Downloads any
+ * more, so that side goes through MediaStore; below API 29 a plain
+ * java.io.File in the public Downloads directory still works directly.
  */
 final class AdifLog {
     static final class Qso {
@@ -37,7 +49,18 @@ final class AdifLog {
         }
     }
 
-    private static final String FILE_NAME = "wsjtx_log.adi";
+    // Deliberately not "wsjtx_log.adi": MediaStore enforces unique
+    // (display name, relative path) pairs across every app, not just this
+    // one, and silently renames a colliding insert (to "wsjtx_log (1).adi")
+    // -- changing the stored row's actual display name, so this app's own
+    // next find-or-create would no longer match it either, and would
+    // silently create yet another copy. A name a user wouldn't also pick
+    // for their own reference copy of a real WSJT-X log avoids that class
+    // of bug entirely, at the cost of not being a byte-for-byte-same
+    // filename as the desktop app's.
+    static final String DISPLAY_NAME = "wsjtx_log_android.adi";
+    static final String DISPLAY_LOCATION = "Downloads/" + DISPLAY_NAME;
+    private static final String RELATIVE_PATH = Environment.DIRECTORY_DOWNLOADS + "/";
     // ADIF fields look like <name:length>value or <name:length:type>value --
     // tolerant of either, and of field order/casing, since real ADIF files
     // (including ones re-exported from other loggers) vary on both.
@@ -45,22 +68,13 @@ final class AdifLog {
 
     private AdifLog() {}
 
-    static File file(Context context) {
-        return new File(context.getExternalFilesDir(null), FILE_NAME);
-    }
-
     static List<Qso> readAll(Context context) {
         List<Qso> qsos = new ArrayList<>();
-        File file = file(context);
-        if (!file.exists()) {
+        byte[] bytes = readAllBytes(context);
+        if (bytes == null) {
             return qsos;
         }
-        String content;
-        try {
-            content = new String(readAllBytes(file), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            return qsos;
-        }
+        String content = new String(bytes, StandardCharsets.UTF_8);
         int headerEnd = content.toUpperCase(Locale.US).indexOf("<EOH>");
         String body = headerEnd >= 0 ? content.substring(headerEnd + 5) : content;
         for (String record : body.split("(?i)<eor>")) {
@@ -76,9 +90,6 @@ final class AdifLog {
     /** Appends one QSO record, creating the file (with an ADIF header) first if it doesn't exist yet. */
     static void append(Context context, String call, String grid, String mode,
                         String rstSent, String rstRcvd, String myCall, String myGrid) {
-        File file = file(context);
-        boolean needsHeader = !file.exists();
-
         SimpleDateFormat dateFormat = new SimpleDateFormat("yyyyMMdd", Locale.US);
         SimpleDateFormat timeFormat = new SimpleDateFormat("HHmmss", Locale.US);
         dateFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
@@ -88,12 +99,6 @@ final class AdifLog {
         String time = timeFormat.format(now);
 
         StringBuilder sb = new StringBuilder();
-        if (needsHeader) {
-            sb.append("WSJT-Z Android ADIF Export\n")
-                    .append(adifField("adif_ver", "3.1.0"))
-                    .append(adifField("programid", "WSJT-Z-Android"))
-                    .append("<eoh>\n");
-        }
         sb.append(adifField("call", call));
         if (!isEmpty(grid)) {
             sb.append(adifField("gridsquare", grid));
@@ -117,11 +122,23 @@ final class AdifLog {
         }
         sb.append("<eor>\n");
 
-        try (FileOutputStream out = new FileOutputStream(file, true)) {
-            out.write(sb.toString().getBytes(StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            throw new RuntimeException("Failed to write " + file, e);
+        appendRaw(context, sb.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Settings/Reporting's "Import existing log...": replaces
+     * Downloads/wsjtx_log.adi wholesale with the picked file's content,
+     * the same as copying a log over from another WSJT-X/WSJT-Z install.
+     */
+    static void importFrom(Context context, Uri sourceUri) throws IOException {
+        byte[] bytes;
+        try (InputStream in = context.getContentResolver().openInputStream(sourceUri)) {
+            if (in == null) {
+                throw new IOException("Could not open " + sourceUri);
+            }
+            bytes = readAllBytes(in);
         }
+        writeRaw(context, bytes);
     }
 
     private static boolean isEmpty(String s) {
@@ -147,15 +164,135 @@ final class AdifLog {
         return fields;
     }
 
-    private static byte[] readAllBytes(File file) throws IOException {
-        try (FileInputStream in = new FileInputStream(file)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) != -1) {
-                out.write(buf, 0, n);
+    private static byte[] header() {
+        return ("WSJT-Z Android ADIF Export\n"
+                + adifField("adif_ver", "3.1.0")
+                + adifField("programid", "WSJT-Z-Android")
+                + "<eoh>\n").getBytes(StandardCharsets.UTF_8);
+    }
+
+    // --- Storage backend: MediaStore (API 29+) or a plain File (API 24-28) ---
+
+    private static byte[] readAllBytes(Context context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            Uri uri = findMediaStoreEntry(context);
+            if (uri == null) {
+                return null;
             }
-            return out.toByteArray();
+            try (InputStream in = context.getContentResolver().openInputStream(uri)) {
+                return in == null ? null : readAllBytes(in);
+            } catch (IOException e) {
+                return null;
+            }
         }
+        File file = legacyFile();
+        if (!file.exists()) {
+            return null;
+        }
+        try (FileInputStream in = new FileInputStream(file)) {
+            return readAllBytes(in);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static void appendRaw(Context context, byte[] recordBytes) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContentResolver resolver = context.getContentResolver();
+            Uri uri = findMediaStoreEntry(context);
+            boolean needsHeader = uri == null;
+            if (uri == null) {
+                uri = createMediaStoreEntry(context);
+            }
+            try (OutputStream out = resolver.openOutputStream(uri, needsHeader ? "w" : "wa")) {
+                if (out == null) {
+                    throw new IOException("Could not open " + uri);
+                }
+                if (needsHeader) {
+                    out.write(header());
+                }
+                out.write(recordBytes);
+            } catch (IOException e) {
+                throw new RuntimeException("Failed to write " + DISPLAY_LOCATION, e);
+            }
+            return;
+        }
+        File file = legacyFile();
+        boolean needsHeader = !file.exists();
+        try (FileOutputStream out = new FileOutputStream(file, true)) {
+            if (needsHeader) {
+                out.write(header());
+            }
+            out.write(recordBytes);
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to write " + file, e);
+        }
+    }
+
+    /** Replaces the file wholesale (Import existing log...). */
+    private static void writeRaw(Context context, byte[] bytes) throws IOException {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ContentResolver resolver = context.getContentResolver();
+            Uri uri = findMediaStoreEntry(context);
+            if (uri == null) {
+                uri = createMediaStoreEntry(context);
+            }
+            try (OutputStream out = resolver.openOutputStream(uri, "w")) {
+                if (out == null) {
+                    throw new IOException("Could not open " + uri);
+                }
+                out.write(bytes);
+            }
+            return;
+        }
+        File file = legacyFile();
+        file.getParentFile().mkdirs();
+        try (FileOutputStream out = new FileOutputStream(file, false)) {
+            out.write(bytes);
+        }
+    }
+
+    private static Uri findMediaStoreEntry(Context context) {
+        Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+        String[] projection = {MediaStore.Downloads._ID};
+        String selection = MediaStore.Downloads.DISPLAY_NAME + "=? AND " + MediaStore.Downloads.RELATIVE_PATH + "=?";
+        String[] args = {DISPLAY_NAME, RELATIVE_PATH};
+        try (Cursor cursor = context.getContentResolver().query(collection, projection, selection, args, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                long id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID));
+                return ContentUris.withAppendedId(collection, id);
+            }
+        }
+        return null;
+    }
+
+    private static Uri createMediaStoreEntry(Context context) {
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.Downloads.DISPLAY_NAME, DISPLAY_NAME);
+        // Not "text/plain": that has a canonical ".txt" extension, and
+        // MediaStore silently renames a mismatched DISPLAY_NAME (here,
+        // ".adi") to match it. octet-stream has no canonical extension,
+        // so the ".adi" name sticks.
+        values.put(MediaStore.Downloads.MIME_TYPE, "application/octet-stream");
+        values.put(MediaStore.Downloads.RELATIVE_PATH, RELATIVE_PATH);
+        Uri uri = context.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+        if (uri == null) {
+            throw new RuntimeException("Failed to create " + DISPLAY_LOCATION);
+        }
+        return uri;
+    }
+
+    private static File legacyFile() {
+        return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), DISPLAY_NAME);
+    }
+
+    private static byte[] readAllBytes(InputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int n;
+        while ((n = in.read(buf)) != -1) {
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
     }
 }
