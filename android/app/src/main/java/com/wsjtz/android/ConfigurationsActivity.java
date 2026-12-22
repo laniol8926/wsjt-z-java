@@ -1,6 +1,7 @@
 package com.wsjtz.android;
 
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.Gravity;
@@ -12,11 +13,18 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * File > Configurations..., a port of the real app's MultiSettings-backed
@@ -29,11 +37,14 @@ import java.util.List;
  */
 public final class ConfigurationsActivity extends AppCompatActivity {
     private LinearLayout listContainer;
+    private ActivityResultLauncher<String[]> importIniLauncher;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         StationSettings.applyDarkMode(this);
         super.onCreate(savedInstanceState);
+        importIniLauncher = registerForActivityResult(
+                new ActivityResultContracts.OpenDocument(), this::onIniFilePicked);
         setContentView(R.layout.activity_configurations);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
@@ -46,9 +57,92 @@ public final class ConfigurationsActivity extends AppCompatActivity {
             Toast.makeText(this, "Created \"" + newName + "\"", Toast.LENGTH_SHORT).show();
             rebuildList();
         });
+        findViewById(R.id.importIniButton).setOnClickListener(v -> importIniLauncher.launch(new String[] {"*/*"}));
         findViewById(R.id.doneButton).setOnClickListener(v -> finish());
 
         rebuildList();
+    }
+
+    /** Import WSJT-X.ini...: pulls in every named configuration from a real desktop WSJT-X/WSJT-Z settings file as stored (non-current) configurations here -- never touches whichever one is currently live. */
+    private void onIniFilePicked(Uri uri) {
+        if (uri == null) {
+            return;
+        }
+        String text;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) {
+                throw new IOException("Could not open " + uri);
+            }
+            text = new String(readAll(in), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            Toast.makeText(this, "Import failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        List<WsjtxIniImporter.Profile> profiles = WsjtxIniImporter.parse(text);
+        int imported = 0;
+        int skippedCurrent = 0;
+        List<String> unrecognizedRigs = new ArrayList<>();
+        for (WsjtxIniImporter.Profile profile : profiles) {
+            Map<String, Object> values = new HashMap<>();
+            if (profile.myCall != null) {
+                values.put("my_call", profile.myCall);
+            }
+            if (profile.myGrid != null) {
+                values.put("my_grid", profile.myGrid);
+            }
+            if (profile.swlMode != null) {
+                values.put("swl_mode", profile.swlMode);
+            }
+            if (profile.darkMode != null) {
+                values.put("dark_mode", profile.darkMode);
+            }
+            if (profile.macros != null) {
+                values.put("free_text_macros", profile.macros);
+            }
+            if (profile.baudRate != null) {
+                values.put("rig_baud_rate", profile.baudRate);
+            }
+            if (profile.pollIntervalSeconds != null) {
+                values.put("rig_poll_interval_seconds", profile.pollIntervalSeconds);
+            }
+            values.put("rig_protocol", profile.rigProtocol);
+
+            if (MultiSettings.importProfile(this, profile.name, values)) {
+                imported++;
+                if (profile.rigProtocol == StationSettings.RIG_PROTOCOL_NONE && profile.rawRigName != null) {
+                    unrecognizedRigs.add(profile.name + " (\"" + profile.rawRigName + "\")");
+                }
+            } else {
+                skippedCurrent++;
+            }
+        }
+
+        StringBuilder message = new StringBuilder("Imported " + imported + " configuration(s).");
+        if (skippedCurrent > 0) {
+            message.append("\n\nSkipped ").append(skippedCurrent)
+                    .append(" that would have overwritten the currently active configuration -- switch away from it first to import that one too.");
+        }
+        if (!unrecognizedRigs.isEmpty()) {
+            message.append("\n\nRig not recognized (set to None, both CAT families are substring-matched from the desktop's rig name) for: ")
+                    .append(String.join(", ", unrecognizedRigs));
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Import WSJT-X.ini")
+                .setMessage(message.toString())
+                .setPositiveButton("OK", null)
+                .show();
+        rebuildList();
+    }
+
+    private static byte[] readAll(InputStream in) throws IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int n;
+        while ((n = in.read(buffer)) != -1) {
+            out.write(buffer, 0, n);
+        }
+        return out.toByteArray();
     }
 
     @Override

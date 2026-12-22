@@ -30,6 +30,12 @@
         android:text="New (Clone Current)" />
 
     <Button
+        android:id="@+id/importIniButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Import WSJT-X.ini..." />
+
+    <Button
         android:id="@+id/doneButton"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

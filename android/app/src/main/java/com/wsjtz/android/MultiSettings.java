@@ -249,4 +249,25 @@ final class MultiSettings {
         others.remove(targetName);
         setKnownOtherNames(context, others);
     }
+
+    /**
+     * Used by {@link WsjtxIniImporter}: writes/overwrites name as a stored
+     * (non-current) configuration. Refuses (returns false) if name is the
+     * current configuration -- an import should never silently clobber
+     * whatever's live right now. Re-importing the same real .ini file is
+     * safe to repeat: it overwrites the same stored name in place instead
+     * of piling up numbered duplicates.
+     */
+    static boolean importProfile(Context context, String name, Map<String, ?> values) {
+        if (name.equals(currentName(context))) {
+            return false;
+        }
+        List<String> others = knownOtherNames(context);
+        if (!others.contains(name)) {
+            others.add(name);
+            setKnownOtherNames(context, others);
+        }
+        writeStored(context, name, values);
+        return true;
+    }
 }
