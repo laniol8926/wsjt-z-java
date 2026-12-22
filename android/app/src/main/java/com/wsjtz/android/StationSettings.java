@@ -32,6 +32,9 @@ final class StationSettings {
     private static final String KEY_SHOW_MENUS = "show_menus";
     private static final String KEY_SWL_MODE = "swl_mode";
     private static final String KEY_DARK_MODE = "dark_mode";
+    private static final String KEY_HIGHLIGHT_NEW_CALL = "highlight_new_call";
+    private static final String KEY_HIGHLIGHT_NEW_GRID = "highlight_new_grid";
+    private static final String KEY_HIGHLIGHT_WORKED_B4 = "highlight_worked_b4";
 
     private StationSettings() {}
 
@@ -129,6 +132,36 @@ final class StationSettings {
 
     static void setDarkMode(Context context, boolean value) {
         prefs(context).edit().putBoolean(KEY_DARK_MODE, value).apply();
+    }
+
+    /**
+     * Colors tab's "New Call"/"New Grid"/"Worked B4" -- the only three
+     * highlight categories this port can do for real, since they only need
+     * wsjtx_log.adi (see AdifLog), not a DXCC/country database like the rest
+     * of the Colors tab's checkboxes.
+     */
+    static boolean highlightNewCall(Context context) {
+        return prefs(context).getBoolean(KEY_HIGHLIGHT_NEW_CALL, true);
+    }
+
+    static void setHighlightNewCall(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_HIGHLIGHT_NEW_CALL, value).apply();
+    }
+
+    static boolean highlightNewGrid(Context context) {
+        return prefs(context).getBoolean(KEY_HIGHLIGHT_NEW_GRID, true);
+    }
+
+    static void setHighlightNewGrid(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_HIGHLIGHT_NEW_GRID, value).apply();
+    }
+
+    static boolean highlightWorkedB4(Context context) {
+        return prefs(context).getBoolean(KEY_HIGHLIGHT_WORKED_B4, true);
+    }
+
+    static void setHighlightWorkedB4(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_HIGHLIGHT_WORKED_B4, value).apply();
     }
 
     /** Call before super.onCreate() in every Activity so the stored theme applies without a flash of the other one. */

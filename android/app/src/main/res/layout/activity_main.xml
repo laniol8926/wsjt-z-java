@@ -187,8 +187,7 @@
                 android:id="@+id/btnLogQso"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Log QSO"
-                android:enabled="false" />
+                android:text="Log QSO" />
 
             <Button
                 android:id="@+id/btnStop"

@@ -8,7 +8,11 @@ import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Bundle;
 import android.text.Layout;
+import android.text.Spannable;
+import android.text.SpannableStringBuilder;
+import android.text.style.BackgroundColorSpan;
 import android.view.GestureDetector;
+import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.MotionEvent;
@@ -23,6 +27,7 @@ import android.widget.Toast;
 import android.widget.ToggleButton;
 
 import androidx.annotation.NonNull;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.app.ActivityCompat;
@@ -30,10 +35,14 @@ import androidx.core.content.ContextCompat;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.tabs.TabLayout;
+import com.wsjtz.ft8.message.Callsign;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -59,6 +68,10 @@ public final class MainActivity extends AppCompatActivity {
         "CQ CALL GRID", "CALL MYCALL GRID", "CALL MYCALL +18", "CALL MYCALL R+18",
         "CALL MYCALL RRR", "CALL MYCALL 73"
     };
+    private static final Pattern GRID_TOKEN = Pattern.compile("^[A-Ra-r]{2}[0-9]{2}([A-Xa-x]{2})?$");
+    private static final int COLOR_NEW_CALL = 0xFFC8E6C9; // light green
+    private static final int COLOR_NEW_GRID = 0xFFFFF9C4; // light yellow
+    private static final int COLOR_WORKED_B4 = 0xFFE0E0E0; // light gray
 
     private TextView bandActivityText;
     private TextView rxFrequencyText;
@@ -83,6 +96,10 @@ public final class MainActivity extends AppCompatActivity {
     private final List<SlotDecode> bandActivityDecodes = new ArrayList<>();
     private final List<EditText> txMacroEditTexts = new ArrayList<>();
     private String currentMode = "FT8";
+
+    // Built from AdifLog.readAll() -- Settings/Colors' New Call/New Grid/Worked B4 highlighting.
+    private final Set<String> workedCalls = new HashSet<>();
+    private final Set<String> workedGrids = new HashSet<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -111,6 +128,9 @@ public final class MainActivity extends AppCompatActivity {
             bandActivityText.setText("");
             rxFrequencyText.setText("");
         });
+
+        btnLogQso.setOnClickListener(v -> showLogQsoDialog());
+        refreshWorkedIndex();
 
         btnMonitor.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (isChecked) {
@@ -171,7 +191,49 @@ public final class MainActivity extends AppCompatActivity {
         super.onResume();
         refreshTxMacroText();
         applyDecodedTextSize();
+        refreshWorkedIndex(); // picks up a wsjtx_log.adi pushed onto the phone while this app was backgrounded
         renderBandActivity();
+    }
+
+    private void refreshWorkedIndex() {
+        workedCalls.clear();
+        workedGrids.clear();
+        for (AdifLog.Qso qso : AdifLog.readAll(this)) {
+            workedCalls.add(qso.call);
+            if (!qso.grid.isEmpty()) {
+                workedGrids.add(qso.grid);
+            }
+        }
+    }
+
+    /** Main screen's Log QSO button: a manual-entry form, since this port has no QSO-automation state to log from automatically. */
+    private void showLogQsoDialog() {
+        View view = LayoutInflater.from(this).inflate(R.layout.dialog_log_qso, null);
+        EditText callInput = view.findViewById(R.id.logQsoCall);
+        EditText gridInput = view.findViewById(R.id.logQsoGrid);
+        EditText rstSentInput = view.findViewById(R.id.logQsoRstSent);
+        EditText rstRcvdInput = view.findViewById(R.id.logQsoRstRcvd);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Log QSO (" + currentMode + ")")
+                .setView(view)
+                .setPositiveButton("Log", (dialog, which) -> {
+                    String call = callInput.getText().toString().trim().toUpperCase(Locale.US);
+                    if (call.isEmpty()) {
+                        Toast.makeText(this, "Call is required", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    String grid = gridInput.getText().toString().trim().toUpperCase(Locale.US);
+                    String rstSent = rstSentInput.getText().toString().trim();
+                    String rstRcvd = rstRcvdInput.getText().toString().trim();
+                    AdifLog.append(this, call, grid, currentMode, rstSent, rstRcvd,
+                            StationSettings.myCall(this), StationSettings.myGrid(this));
+                    refreshWorkedIndex();
+                    renderBandActivity();
+                    Toast.makeText(this, "Logged " + call, Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void applyDecodedTextSize() {
@@ -270,17 +332,68 @@ public final class MainActivity extends AppCompatActivity {
             Collections.reverse(ordered);
         }
         boolean blankLineBetweenPeriods = StationSettings.blankLineBetweenPeriods(this);
+        boolean highlightNewCall = StationSettings.highlightNewCall(this);
+        boolean highlightNewGrid = StationSettings.highlightNewGrid(this);
+        boolean highlightWorkedB4 = StationSettings.highlightWorkedB4(this);
+        String myCall = StationSettings.myCall(this);
 
-        StringBuilder sb = new StringBuilder();
+        SpannableStringBuilder sb = new SpannableStringBuilder();
         String lastHhmmss = null;
         for (SlotDecode d : ordered) {
             if (blankLineBetweenPeriods && lastHhmmss != null && !lastHhmmss.equals(d.hhmmss)) {
                 sb.append('\n');
             }
-            sb.append(d.formatLine()).append('\n');
+            int lineStart = sb.length();
+            sb.append(d.formatLine());
+            int lineEnd = sb.length();
+            sb.append('\n');
             lastHhmmss = d.hhmmss;
+
+            String call = extractCallsign(d.message, myCall);
+            Integer color = null;
+            if (call != null) {
+                boolean newCall = !workedCalls.contains(call);
+                String grid = extractGrid(d.message);
+                boolean newGrid = grid != null && !workedGrids.contains(grid);
+                if (highlightNewCall && newCall) {
+                    color = COLOR_NEW_CALL;
+                } else if (highlightNewGrid && newGrid) {
+                    color = COLOR_NEW_GRID;
+                } else if (highlightWorkedB4 && !newCall) {
+                    color = COLOR_WORKED_B4;
+                }
+            }
+            if (color != null) {
+                sb.setSpan(new BackgroundColorSpan(color), lineStart, lineEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
         }
-        target.setText(sb.toString());
+        target.setText(sb);
+    }
+
+    /** Picks the "subject" callsign out of a decode message -- the one that isn't our own, or the only one found. Uses the real app's own chkcall-derived validity check (Callsign.check) to tell callsigns apart from grids/reports/control words like "CQ"/"RRR"/"73". */
+    private static String extractCallsign(String message, String myCall) {
+        String first = null;
+        for (String token : message.split("\\s+")) {
+            if (token.isEmpty() || !Callsign.check(token).ok) {
+                continue;
+            }
+            if (first == null) {
+                first = token;
+            }
+            if (!token.equalsIgnoreCase(myCall)) {
+                return token;
+            }
+        }
+        return first;
+    }
+
+    private static String extractGrid(String message) {
+        for (String token : message.split("\\s+")) {
+            if (GRID_TOKEN.matcher(token).matches()) {
+                return token.toUpperCase(Locale.US);
+            }
+        }
+        return null;
     }
 
     @Override

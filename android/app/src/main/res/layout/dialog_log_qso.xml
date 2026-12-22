@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <EditText
+        android:id="@+id/logQsoCall"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Call"
+        android:inputType="textCapCharacters" />
+
+    <EditText
+        android:id="@+id/logQsoGrid"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Grid (optional)"
+        android:inputType="textCapCharacters" />
+
+    <EditText
+        android:id="@+id/logQsoRstSent"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="RST Sent (optional)" />
+
+    <EditText
+        android:id="@+id/logQsoRstRcvd"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="RST Rcvd (optional)" />
+</LinearLayout>

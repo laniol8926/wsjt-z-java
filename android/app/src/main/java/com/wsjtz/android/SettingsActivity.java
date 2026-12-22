@@ -297,8 +297,10 @@ public final class SettingsActivity extends AppCompatActivity {
     // ---- Reporting ------------------------------------------------------
 
     private void buildReportingPage(LinearLayout page) {
-        addNote(page, "Logging, PSK Reporter, and the UDP server all need systems (a logbook, network spotting, a local network listener) that don't exist in this port yet.");
+        addNote(page, "PSK Reporter and the UDP server need network spotting/a local network listener this port doesn't have. Logging itself is real -- the main screen's Log QSO button appends to the same ADIF file this app reads for Colors' New Call/New Grid/Worked B4 highlighting.");
         addHeader(page, "Logging");
+        addDisabledRow(page, "Log file: " + AdifLog.file(this).getAbsolutePath());
+        addNote(page, "Push an existing wsjtx_log.adi to that exact path (adb push, or a file manager) to carry your log over from another WSJT-X/WSJT-Z install -- new QSOs logged here get appended to the same file.");
         addDisabledCheckbox(page, "Prompt me to log QSO");
         addDisabledCheckbox(page, "Log automatically (contesting only)");
         addDisabledCheckbox(page, "Convert mode to RTTY");
@@ -346,15 +348,27 @@ public final class SettingsActivity extends AppCompatActivity {
 
     private void buildColorsPage(LinearLayout page) {
         addHeader(page, "Decode Highlighting");
-        addNote(page, "All of these need a logbook/DXCC lookup this port doesn't have yet.");
-        for (String label : new String[] {
-            "My Call in message", "New Continent", "New Continent on Band", "New CQ Zone",
-            "New CQ Zone on Band", "New ITU Zone", "New ITU Zone on Band", "New DXCC",
-            "New DXCC on Band", "New Grid", "New Grid on Band", "New Call", "New Call on Band",
-            "LoTW User", "CQ in message", "Transmitted message", "Worked B4"
-        }) {
-            addDisabledCheckbox(page, label);
-        }
+        addNote(page, "New Call/New Grid/Worked B4 are real -- they only need wsjtx_log.adi (see the Reporting tab for where that file lives), not a DXCC/country database like the rest of these.");
+        addDisabledCheckbox(page, "My Call in message");
+        addDisabledCheckbox(page, "New Continent");
+        addDisabledCheckbox(page, "New Continent on Band");
+        addDisabledCheckbox(page, "New CQ Zone");
+        addDisabledCheckbox(page, "New CQ Zone on Band");
+        addDisabledCheckbox(page, "New ITU Zone");
+        addDisabledCheckbox(page, "New ITU Zone on Band");
+        addDisabledCheckbox(page, "New DXCC");
+        addDisabledCheckbox(page, "New DXCC on Band");
+        addCheckbox(page, "New Grid", StationSettings.highlightNewGrid(this),
+                checked -> StationSettings.setHighlightNewGrid(this, checked));
+        addDisabledCheckbox(page, "New Grid on Band");
+        addCheckbox(page, "New Call", StationSettings.highlightNewCall(this),
+                checked -> StationSettings.setHighlightNewCall(this, checked));
+        addDisabledCheckbox(page, "New Call on Band");
+        addDisabledCheckbox(page, "LoTW User");
+        addDisabledCheckbox(page, "CQ in message");
+        addDisabledCheckbox(page, "Transmitted message");
+        addCheckbox(page, "Worked B4", StationSettings.highlightWorkedB4(this),
+                checked -> StationSettings.setHighlightWorkedB4(this, checked));
         addDisabledRow(page, "Reset Highlighting");
         addDisabledCheckbox(page, "Highlight by Mode");
         addDisabledCheckbox(page, "Only grid Fields sought");
