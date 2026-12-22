@@ -64,6 +64,11 @@ final class SlotCaptureEngine {
         this.preferredDevice = device;
     }
 
+    /** Lets MainActivity resync the Monitor toggle's checked state after re-inflating it (e.g. a rotation), without re-triggering start()/stop(). */
+    boolean isRunning() {
+        return running.get();
+    }
+
     @SuppressWarnings("MissingPermission") // caller (MainActivity) checks RECORD_AUDIO first
     void start() {
         int minBufferBytes = AudioRecord.getMinBufferSize(

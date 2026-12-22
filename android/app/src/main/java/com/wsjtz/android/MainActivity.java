@@ -3,6 +3,7 @@ package com.wsjtz.android;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Typeface;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
@@ -105,6 +106,32 @@ public final class MainActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         StationSettings.applyDarkMode(this);
         super.onCreate(savedInstanceState);
+        bindViews();
+        engine = new SlotCaptureEngine(this::onDecode, currentMode);
+    }
+
+    /**
+     * Rotation is declared in the manifest as a configChanges this Activity
+     * handles itself (not letting Android destroy/recreate it), so Monitor's
+     * AudioRecord/capture threads survive a rotation -- but that also means
+     * Android never re-inflates a different resource-qualified layout (e.g.
+     * layout-land/activity_main.xml) on its own the way it would for an
+     * Activity it recreates. Re-inflating by hand here is what actually
+     * picks up the landscape layout; confirmed live that without this,
+     * rotating just re-measures the portrait view tree into landscape's much
+     * shorter height, squeezing the decode panes down to nothing.
+     */
+    @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        bindViews();
+        refreshTxMacroText();
+        applyDecodedTextSize();
+        renderBandActivity();
+    }
+
+    /** Builds/rebinds every view in activity_main.xml -- called once from onCreate, and again from onConfigurationChanged to pick up a rotation's resource-qualified layout (see that method's note). */
+    private void bindViews() {
         setContentView(R.layout.activity_main);
 
         toolbar = findViewById(R.id.toolbar);
@@ -132,6 +159,13 @@ public final class MainActivity extends AppCompatActivity {
         btnLogQso.setOnClickListener(v -> showLogQsoDialog());
         refreshWorkedIndex();
 
+        // Set before attaching the listener: reflects engine's real state
+        // (already running, across a bindViews() rebind on rotation) without
+        // re-triggering startMonitoring()/stopMonitoring() for a freshly
+        // re-inflated button that otherwise defaults to unchecked.
+        boolean monitoring = engine != null && engine.isRunning();
+        btnMonitor.setChecked(monitoring);
+        statusBarText.setText(monitoring ? "Rx -- monitoring " + currentMode : "Idle");
         btnMonitor.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (isChecked) {
                 startMonitoring();
@@ -145,8 +179,6 @@ public final class MainActivity extends AppCompatActivity {
         buildTxMacroRows();
         setUpMenusAndMiniCheckboxes();
         applySwlMode(StationSettings.swlMode(this));
-
-        engine = new SlotCaptureEngine(this::onDecode, currentMode);
     }
 
     /** View > Menus and View > Mini also live here as always-reachable bottom checkboxes, mirroring cbMenus/cbMini in the real mainwindow.ui -- toggling Menus can hide the toolbar these live under the overflow of. */
@@ -519,6 +551,11 @@ public final class MainActivity extends AppCompatActivity {
      * stubbed, so tapping Send says so instead of doing nothing.
      */
     private void buildTxMacroRows() {
+        // bindViews() can run again (rotation); qsoStandardPage is a fresh,
+        // empty container each time, but this list is an instance field, so
+        // it needs clearing too or old EditTexts from the previous layout
+        // pile up stale entries alongside the new ones.
+        txMacroEditTexts.clear();
         LinearLayout container = findViewById(R.id.qsoStandardPage);
         // Not nested in a single RadioGroup: each row is its own
         // LinearLayout (a RadioButton can only have one parent, and a

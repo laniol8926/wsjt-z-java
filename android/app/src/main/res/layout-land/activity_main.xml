@@ -1,0 +1,283 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Landscape gets a real left/right split instead of portrait's all-
+     vertical stack: a phone rotated sideways has width (around 780dp on
+     this project's own test device) but very little height left over
+     after the toolbar/tab strip/button row/status bar (well under
+     400dp) - stacking Band Activity above Rx Frequency above the QSO
+     controls area the way portrait does left each one too short to show
+     any actual rows (confirmed on-device: just empty headers). The real
+     desktop app's own window puts the decode panes and the QSO-controls
+     area side by side for exactly this reason; landscape's aspect ratio
+     is the one phone orientation close enough to a desktop window's to
+     use that same split, so it does. Same view ids as the portrait
+     layout throughout - MainActivity doesn't need to know which one is
+     active. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <com.google.android.material.appbar.MaterialToolbar
+        android:id="@+id/toolbar"
+        android:layout_width="match_parent"
+        android:layout_height="?attr/actionBarSize"
+        android:background="?attr/colorPrimary"
+        app:title="@string/app_name" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <!-- Left: Band Activity above Rx Frequency, same as portrait's
+             stack, just narrower - this column gets the wider share
+             since decode text is the whole point of this screen. -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="2"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/band_activity_title"
+                android:textStyle="bold" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@color/decode_heading_bg"
+                android:fontFamily="monospace"
+                android:paddingStart="5dp"
+                android:text="@string/decode_headings" />
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+                <TextView
+                    android:id="@+id/bandActivityText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:textIsSelectable="true"
+                    android:textSize="11sp" />
+            </ScrollView>
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/rx_frequency_title"
+                android:textStyle="bold" />
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@color/decode_heading_bg"
+                android:fontFamily="monospace"
+                android:paddingStart="5dp"
+                android:text="@string/decode_headings" />
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+                <TextView
+                    android:id="@+id/rxFrequencyText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:fontFamily="monospace"
+                    android:textIsSelectable="true"
+                    android:textSize="11sp" />
+            </ScrollView>
+        </LinearLayout>
+
+        <!-- Right: Pwr meter + QSO-controls tab strip + Tx1-6, in their
+             own column instead of under the decode panes - that's the
+             width this column trades away from the decode panes for. -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:id="@+id/pwrRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:gravity="center_vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Pwr" />
+                <ProgressBar
+                    android:id="@+id/signalMeter"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:max="100"
+                    android:progress="0" />
+            </LinearLayout>
+
+            <com.google.android.material.tabs.TabLayout
+                android:id="@+id/qsoTabs"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content">
+                <com.google.android.material.tabs.TabItem
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Standard" />
+                <com.google.android.material.tabs.TabItem
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Fox/Hound" />
+                <com.google.android.material.tabs.TabItem
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Filtering" />
+            </com.google.android.material.tabs.TabLayout>
+
+            <ScrollView
+                android:id="@+id/qsoControlsScroll"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <LinearLayout
+                        android:id="@+id/qsoStandardPage"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:padding="4dp">
+                        <!-- Tx1..Tx6 rows filled in by MainActivity.buildTxMacroRows(). -->
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/qsoOtherPage"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:padding="8dp"
+                        android:text="@string/not_yet_implemented"
+                        android:visibility="gone" />
+                </LinearLayout>
+            </ScrollView>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Bottom control row: same full-width horizontal-scroll strip as
+         portrait, spanning both columns above. -->
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:scrollbars="none">
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:padding="4dp">
+
+            <ToggleButton
+                android:id="@+id/btnCqOnly"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textOn="CQ Only"
+                android:textOff="CQ Only"
+                android:enabled="false" />
+
+            <Button
+                android:id="@+id/btnLogQso"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Log QSO" />
+
+            <Button
+                android:id="@+id/btnStop"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Stop"
+                android:enabled="false" />
+
+            <ToggleButton
+                android:id="@+id/btnMonitor"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textOn="Monitor: ON"
+                android:textOff="Monitor: OFF" />
+
+            <Button
+                android:id="@+id/btnErase"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Erase" />
+
+            <Button
+                android:id="@+id/btnDecode"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Decode"
+                android:enabled="false" />
+
+            <ToggleButton
+                android:id="@+id/btnEnableTx"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textOn="Tx Enabled"
+                android:textOff="Enable Tx"
+                android:enabled="false" />
+
+            <Button
+                android:id="@+id/btnHaltTx"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Halt Tx"
+                android:enabled="false" />
+
+            <Button
+                android:id="@+id/btnTune"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Tune"
+                android:enabled="false" />
+
+            <ToggleButton
+                android:id="@+id/btnPounce"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:textOn="Pounce"
+                android:textOff="Pounce"
+                android:enabled="false" />
+
+            <CheckBox
+                android:id="@+id/cbMenus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="Menus" />
+
+            <CheckBox
+                android:id="@+id/cbMini"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Mini" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <TextView
+        android:id="@+id/statusBarText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#DDDDDD"
+        android:paddingStart="4dp"
+        android:text="Idle"
+        android:textSize="11sp" />
+</LinearLayout>
