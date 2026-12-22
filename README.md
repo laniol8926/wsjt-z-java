@@ -1262,6 +1262,106 @@ bug fix:**
   still needs one pass through "Import existing log..." to become
   visible to the app at all, same as it always would have.
 
+### Phase 19 continued — a real Tx/PTT engine
+
+The user's explicit call: a receive-only viewer isn't the goal — other
+Android apps already do that — the point of this whole phase is a
+*full* port, so Settings/General's remaining dozen Tx-related
+checkboxes needed a real Tx engine behind them, not more honest stubs.
+Checked first against the real C++ source for each one's exact
+semantics, and against what this port actually has (no Tx/PTT code
+anywhere before this): 9 of the 12 turn out to need a Tx path, one more
+(VHF/submode features) mostly needs decode-engine internals (`ndepth`)
+this project fixed by design in earlier phases, so the only way to make
+the batch real (rather than fake checkboxes) was to build the Tx engine
+itself.
+
+- **FT8/FT4 Tx audio synthesis** (`core/.../ft8/Ft8TxEncoder.java`,
+  `Ft8Wave.java`, `GfskPulse.java`; `core/.../ft4/Ft4TxEncoder.java`):
+  ports `gen_ft8wave.f90`'s real (non-complex) audio path faithfully —
+  verified by diffing `Ft8TxEncoder.tonesForMessage("CQ K1ABC EN37")`
+  directly against the real, locally-compiled `ft8code` binary's own
+  output (`~/Downloads/wsjt-z-ai5ii/build/ft8code`): identical 79
+  tones. FT4 needed far less new code than expected — `Ft4Wave`
+  (decode-side signal subtraction) and `Ft4Message.tonesFromMessage77`
+  (already ported for that same subtraction) turned out to be exactly
+  the Tx-side math too, just package-private; `Ft4TxEncoder` is a thin
+  public wrapper exposing them for real Tx (its `im[]` output, `=
+  sin(phi)`, is bit-for-bit the same accumulation the original's
+  `icmplx=0` mono path computes). `Ft8Encode`'s CLI tool was refactored
+  to call the new shared `Ft8TxEncoder.toneFromCodeword` instead of
+  keeping its own duplicate copy.
+- **`TxEngine` (Android)**: message text in, real audio out. Schedules
+  each Tx to the next UTC slot boundary (`SlotTiming`, same scheduler
+  Rx capture uses), keys the connected rig's CAT PTT for the exact
+  playback window via a new `RigManager.setPttForTx`, plays the
+  synthesized waveform through `AudioTrack`, then unkeys — with a hard
+  watchdog (same failure class, same fix, as `RigManager.testPtt`'s
+  existing one) that force-stops regardless of what happens in
+  between. No rig connected is not an error: Tx still plays the audio
+  (a VOX-keyed radio keys off that); a *configured* rig that fails to
+  key aborts the whole Tx rather than transmitting unkeyed audio.
+- **A real, shared rig connection**: `RigManager` previously lived only
+  inside `SettingsActivity`, which disconnected it in `onDestroy()` —
+  so a rig connection never outlived the Settings screen it was opened
+  from, and `MainActivity` had no way to reach it at all. New
+  `RigConnectionHolder` (one shared instance) fixes both: connect once
+  in Settings > Radio, and it stays connected for `TxEngine` to use
+  from the main screen afterward.
+- **A real bug fixed in `TX_TEMPLATES`**: Tx1 was `"CQ CALL GRID"` —
+  harmless while nothing ever really sent it, but wrong (a CQ call
+  references only your own call, never the DX call) now that Send
+  really transmits. Fixed to `"CQ MYCALL GRID"`.
+- **A new DX Call field** (`dxCallEditText`, both layouts): didn't
+  exist before — needed to substitute into Tx2-6's `CALL` placeholder
+  at all. Tapping a Band Activity line (this port's touch equivalent of
+  double-click, established back in Phase 19's first slice) sets it
+  automatically alongside its existing track-the-frequency behavior.
+- **The 12 settings, wired for real**:
+  - *Tx messages to Rx frequency window*, *Highlight current DX*,
+    *Monitor returns to last used frequency* (pure in-app frequency
+    memory — this port has no rig-dial-frequency concept to restore
+    via CAT, only the audio-offset passband position, so that's what's
+    remembered/restored), *Double-click on call sets Tx enable* (really
+    the tap-to-track gesture, per above), *Disable Tx after sending
+    73*, *Calling CQ forces Call 1st* (a faithful subset of the real
+    app's full priority-queue auto-sequencer, which this port doesn't
+    have: answers the first qualifying caller while Tx1/CQ is selected
+    and Tx is armed, rather than the full `respondComboBox`/`cbAutoSeq`
+    machinery), *Alternate F1-F6 bindings* (real `onKeyDown` handling —
+    useful with an external/Bluetooth keyboard; this port has no F-key
+    app shortcuts to conflict with either way), *Allow Tx frequency
+    changes while transmitting*, and *Tx watchdog* (a real, independent
+    auto-disarm timer on Enable Tx itself, separate from `TxEngine`'s
+    own always-on per-Tx safety deadline) are all genuinely real now.
+  - *CW ID after 73* / *Periodic CW ID Interval*: real, persisted
+    settings — but, matching the real app exactly, have no audible
+    effect in FT8 or FT4. `mainwindow.cpp` forces `icw[0]=0` ("No CW ID
+    in FT4 or FT8 mode") unconditionally for both, since their Tx
+    periods are too short to carry one — this isn't a limitation of the
+    port, it's the real app's own behavior for these two modes.
+  - *Enable VHF and submode features*: stays mostly a persisted stub —
+    its real effect (deeper decode search via `ndepth`, extra VHF-only
+    modes) needs decode-engine internals this project fixed by design
+    in earlier phases.
+  - *Decode after EME delay*: stays a persisted stub — needs
+    `emedelay` decode-engine support the FST4/FST4W phases fixed at 0
+    by design.
+- **Safety-first verification**: Tx defaults off on every launch
+  (`btnEnableTx`'s checked state isn't persisted, matching the real
+  app); unit-tested the new encoders against the real `ft8code` binary
+  and structural invariants (Costas anchor placement, sample bounds);
+  live-verified on-device with no rig attached (confirmed via `adb
+  shell dumpsys usb` showing nothing connected) that the full pipeline
+  — DX Call substitution, Enable Tx arming, the `CALL`→`MYCALL` Tx1 fix
+  — works end-to-end up to the point of actually keying/playing a real
+  Tx. The one remaining step, pressing a Tx button to confirm the
+  actual synthesized audio sounds right, needs the user's own
+  go-ahead rather than being fired unattended — Claude Code's own auto
+  mode classifier flagged that exact `adb shell input tap` as a
+  destructive/unwanted action and blocked it outright, which is the
+  correct call for anything that can key a real transmitter.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against

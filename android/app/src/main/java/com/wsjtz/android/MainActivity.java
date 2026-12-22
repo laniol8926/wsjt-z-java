@@ -10,11 +10,14 @@ import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
 import android.text.Layout;
 import android.text.Spannable;
 import android.text.SpannableStringBuilder;
+import android.text.TextWatcher;
 import android.text.style.BackgroundColorSpan;
 import android.view.GestureDetector;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -40,6 +43,8 @@ import androidx.core.content.ContextCompat;
 
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.tabs.TabLayout;
+import com.wsjtz.android.rig.RigConnectionHolder;
+import com.wsjtz.android.rig.RigManager;
 import com.wsjtz.ft8.message.Callsign;
 
 import java.util.ArrayList;
@@ -66,11 +71,11 @@ public final class MainActivity extends AppCompatActivity {
     // out to find which frequency a tapped Band Activity line belongs to.
     private static final Pattern DECODE_LINE = Pattern.compile(
             "^\\s*(\\S+)\\s+(-?\\d+)\\s+(\\S+)\\s+(-?\\d+)\\s*~\\s*(.*)$");
-    // "CALL" stays a literal placeholder (the other station's callsign --
-    // unknown until QSO automation exists); MYCALL/GRID get substituted
-    // with the configured station's own call/grid in refreshTxMacroText().
+    // CALL/MYCALL/GRID get substituted with the DX Call field / configured
+    // station's own call+grid in refreshTxMacroText(). Tx1 (CQ) never
+    // references the DX call -- a CQ call is from and about MYCALL only.
     private static final String[] TX_TEMPLATES = {
-        "CQ CALL GRID", "CALL MYCALL GRID", "CALL MYCALL +18", "CALL MYCALL R+18",
+        "CQ MYCALL GRID", "CALL MYCALL GRID", "CALL MYCALL +18", "CALL MYCALL R+18",
         "CALL MYCALL RRR", "CALL MYCALL 73"
     };
     private static final Pattern GRID_TOKEN = Pattern.compile("^[A-Ra-r]{2}[0-9]{2}([A-Xa-x]{2})?$");
@@ -78,6 +83,7 @@ public final class MainActivity extends AppCompatActivity {
     private static final int COLOR_NEW_GRID = 0xFFFFF9C4; // light yellow
     private static final int COLOR_WORKED_B4 = 0xFFE0E0E0; // light gray
     private static final int COLOR_CQ = 0xFFB3E5FC; // light blue -- real app default is Highlight::CQ
+    private static final int COLOR_DX = 0xFFFFE0B2; // light orange -- real app default is Highlight::DXcall
     private static final int COLOR_MY_CALL = 0xFFFFCDD2; // light red -- real app default is Highlight::MyCall, and always wins (see renderDecodeList)
 
     private TextView bandActivityText;
@@ -97,17 +103,28 @@ public final class MainActivity extends AppCompatActivity {
     private Button btnLogQso;
     private Button btnDecode;
 
-    // Grouped for View > SWL Mode -- Tx-related controls (this port is Rx-only anyway).
+    // Grouped for View > SWL Mode -- Tx-related controls.
     private ToggleButton btnEnableTx;
     private Button btnHaltTx;
     private Button btnTune;
     private ToggleButton btnPounce;
+    private EditText dxCallEditText;
 
     private SlotCaptureEngine engine;
+    private RigManager rigManager;
+    private TxEngine txEngine;
     private boolean autoStartHandled;
+    private boolean txArmed;
     private final List<SlotDecode> bandActivityDecodes = new ArrayList<>();
     private final List<EditText> txMacroEditTexts = new ArrayList<>();
+    private final List<RadioButton> txRadioButtons = new ArrayList<>();
     private String currentMode = "FT8";
+
+    // Settings/General's "Tx watchdog": auto-disarms Enable Tx after N
+    // minutes armed, independent of TxEngine's own per-Tx hard safety
+    // deadline (which always applies, watchdog setting or not).
+    private final Handler txWatchdogHandler = new Handler(Looper.getMainLooper());
+    private Runnable txWatchdogRunnable;
 
     // WSJT-Z tab's "List reset interval": a periodic tick while monitoring,
     // independent of whether anything actually decodes -- onDecode() only
@@ -135,6 +152,8 @@ public final class MainActivity extends AppCompatActivity {
         // can auto-start Monitor from inside bindViews() (Settings > General >
         // "Monitor off at startup"), which needs engine to already exist.
         engine = new SlotCaptureEngine(this::onDecode, currentMode);
+        rigManager = RigConnectionHolder.get(this);
+        txEngine = new TxEngine(rigManager);
         bindViews();
     }
 
@@ -177,6 +196,55 @@ public final class MainActivity extends AppCompatActivity {
         btnHaltTx = findViewById(R.id.btnHaltTx);
         btnTune = findViewById(R.id.btnTune);
         btnPounce = findViewById(R.id.btnPounce);
+        dxCallEditText = findViewById(R.id.dxCallEditText);
+
+        dxCallEditText.setText(StationSettings.dxCall(this));
+        dxCallEditText.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                StationSettings.setDxCall(MainActivity.this, s.toString());
+                refreshTxMacroText();
+                renderBandActivity();
+            }
+        });
+
+        // Set before attaching the listener, same reasoning as btnMonitor just
+        // below: reflects whether Tx is still armed across a rotation without
+        // re-arming the watchdog timer a second time (the Handler/Runnable
+        // pair backing it are instance fields, so they already survive a
+        // rebind on their own).
+        btnEnableTx.setChecked(txArmed);
+        btnEnableTx.setOnCheckedChangeListener((button, checked) -> {
+            txArmed = checked;
+            if (checked) {
+                int minutes = StationSettings.txWatchdogMinutes(this);
+                if (minutes > 0) {
+                    txWatchdogRunnable = () -> {
+                        Toast.makeText(this, "Tx watchdog: auto-disabled Tx after " + minutes + " min", Toast.LENGTH_LONG).show();
+                        btnEnableTx.setChecked(false);
+                    };
+                    txWatchdogHandler.postDelayed(txWatchdogRunnable, minutes * 60_000L);
+                }
+            } else {
+                if (txWatchdogRunnable != null) {
+                    txWatchdogHandler.removeCallbacks(txWatchdogRunnable);
+                    txWatchdogRunnable = null;
+                }
+                if (txEngine.isTransmitting()) {
+                    txEngine.abort();
+                }
+            }
+        });
+        btnHaltTx.setOnClickListener(v -> {
+            txEngine.abort();
+            Toast.makeText(this, "Tx halted", Toast.LENGTH_SHORT).show();
+        });
 
         findViewById(R.id.btnErase).setOnClickListener(v -> {
             bandActivityDecodes.clear();
@@ -239,6 +307,10 @@ public final class MainActivity extends AppCompatActivity {
         updateWaterfallFreqLabel();
 
         waterfallView.setOnFrequencySelected(freqHz -> {
+            if (txEngine.isTransmitting() && !StationSettings.txQsyAllowed(this)) {
+                Toast.makeText(this, "Tx frequency changes are blocked while transmitting", Toast.LENGTH_SHORT).show();
+                return;
+            }
             currentRxFrequencyHz = freqHz;
             updateWaterfallFreqLabel();
             engine.setSingleDecode(StationSettings.singleDecode(this), currentRxFrequencyHz);
@@ -362,7 +434,19 @@ public final class MainActivity extends AppCompatActivity {
                     this, new String[] {Manifest.permission.RECORD_AUDIO}, REQUEST_RECORD_AUDIO);
             return;
         }
+        // Real app (mainwindow.cpp's on_monitorButton_clicked): "put rig back
+        // where it was when last in control" -- this port has no rig dial
+        // frequency selection to restore (only an audio-offset passband
+        // position), so "last used frequency" here means that offset.
+        if (StationSettings.monitorLastUsed(this)) {
+            int lastFreq = StationSettings.lastMonitoredFrequencyHz(this);
+            if (lastFreq >= 0) {
+                currentRxFrequencyHz = lastFreq;
+                updateWaterfallFreqLabel();
+            }
+        }
         engine.setPreferredAudioDevice(findPreferredAudioDevice());
+        engine.setSingleDecode(StationSettings.singleDecode(this), currentRxFrequencyHz);
         engine.start();
         statusBarText.setText("Rx -- monitoring " + currentMode);
         ignoreListResetTicker = () -> {
@@ -390,18 +474,22 @@ public final class MainActivity extends AppCompatActivity {
     private void refreshTxMacroText() {
         String call = StationSettings.myCall(this);
         String grid = StationSettings.myGrid(this);
+        String dxCall = StationSettings.dxCall(this);
         String callText = call.isEmpty() ? "MYCALL" : call;
         String gridText = grid.isEmpty() ? "GRID" : grid;
+        String dxCallText = dxCall.isEmpty() ? "CALL" : dxCall;
         for (int i = 0; i < txMacroEditTexts.size(); i++) {
             String text = TX_TEMPLATES[i]
                     .replaceAll("\\bMYCALL\\b", callText)
-                    .replaceAll("\\bGRID\\b", gridText);
+                    .replaceAll("\\bGRID\\b", gridText)
+                    .replaceAll("\\bCALL\\b", dxCallText);
             txMacroEditTexts.get(i).setText(text);
         }
     }
 
     private void stopMonitoring() {
         engine.stop();
+        StationSettings.setLastMonitoredFrequencyHz(this, currentRxFrequencyHz);
         statusBarText.setText("Idle");
         if (ignoreListResetTicker != null) {
             ignoreListResetHandler.removeCallbacks(ignoreListResetTicker);
@@ -429,8 +517,37 @@ public final class MainActivity extends AppCompatActivity {
         }
         runOnUiThread(() -> {
             bandActivityDecodes.add(decode);
+            maybeForceCallFirst(decode);
             renderBandActivity();
         });
+    }
+
+    /**
+     * Settings/General's "Calling CQ forces Call 1st": in the real app this
+     * drives a full priority-queue auto-sequencer (respondComboBox/
+     * cbAutoSeq) this port doesn't have; the faithful subset implemented
+     * here is its actual point -- answer the first qualifying caller rather
+     * than making the operator pick -- applied only while Tx1 (CQ) is the
+     * selected slot and Tx is armed.
+     */
+    private void maybeForceCallFirst(SlotDecode decode) {
+        if (!StationSettings.forceCall1st(this) || !btnEnableTx.isChecked()) {
+            return;
+        }
+        if (txRadioButtons.isEmpty() || !txRadioButtons.get(0).isChecked()) {
+            return;
+        }
+        String myCall = StationSettings.myCall(this);
+        if (myCall.isEmpty() || !isForUs(decode.message, myCall)) {
+            return;
+        }
+        String caller = extractCallsign(decode.message, myCall);
+        if (caller == null) {
+            return;
+        }
+        dxCallEditText.setText(caller);
+        selectTxSlot(1); // Tx2: reply to their call
+        Toast.makeText(this, "Calling CQ forces Call 1st: answering " + caller, Toast.LENGTH_SHORT).show();
     }
 
     /** Set from the WSJT-Z Settings tab's Ignore List. */
@@ -459,6 +576,8 @@ public final class MainActivity extends AppCompatActivity {
         boolean highlightWorkedB4 = StationSettings.highlightWorkedB4(this);
         boolean highlightCq = StationSettings.highlightCq(this);
         boolean highlightMyCall = StationSettings.highlightMyCall(this);
+        boolean highlightDx = StationSettings.highlightDx(this);
+        String dxCall = StationSettings.dxCall(this);
         boolean highlight73 = StationSettings.highlight73(this);
         boolean filteringEnabled = StationSettings.filteringEnabled(this);
         String myCall = StationSettings.myCall(this);
@@ -534,6 +653,9 @@ public final class MainActivity extends AppCompatActivity {
                 // outranks every other category.
                 if (color == null && highlightCq && isCqMessage(d.message, highlight73)) {
                     color = COLOR_CQ;
+                }
+                if (highlightDx && call != null && !dxCall.isEmpty() && call.equalsIgnoreCase(dxCall)) {
+                    color = COLOR_DX;
                 }
                 if (highlightMyCall && !myCall.isEmpty() && isForUs(d.message, myCall)) {
                     color = COLOR_MY_CALL;
@@ -699,12 +821,26 @@ public final class MainActivity extends AppCompatActivity {
         bandActivityText.setOnTouchListener((v, event) -> detector.onTouchEvent(event));
     }
 
+    /**
+     * Tapping a Band Activity line both tracks its frequency (above) and
+     * acts as this port's touch equivalent of the real app's
+     * double-click-on-a-call: sets DX Call, and -- Settings/General's
+     * "Double-click on call sets Tx enable" -- arms Tx too.
+     */
     private void trackFrequencyOf(String tappedLine) {
         Matcher m = DECODE_LINE.matcher(tappedLine);
         if (!m.matches()) {
             return;
         }
         int freq = Integer.parseInt(m.group(4).trim());
+        String message = m.group(5);
+        String call = extractCallsign(message, StationSettings.myCall(this));
+        if (call != null) {
+            dxCallEditText.setText(call); // triggers persistence + macro refresh via its own TextWatcher
+            if (StationSettings.quickCall(this) && !btnEnableTx.isChecked()) {
+                btnEnableTx.setChecked(true);
+            }
+        }
 
         List<SlotDecode> matching = new ArrayList<>();
         for (SlotDecode d : bandActivityDecodes) {
@@ -745,31 +881,24 @@ public final class MainActivity extends AppCompatActivity {
         });
     }
 
-    /**
-     * Tx1-6 macro rows (real app: txrb1-6 radio buttons + tx1-6 text + txb1/
-     * 2/4/5 send buttons). Sending is not yet implemented -- WSJT-Z's real Tx
-     * path needs a GFSK-shaped audio synthesizer from channel tones, which
-     * doesn't exist anywhere in this port yet (Ft8Encode only derives the
-     * tones themselves, for comparing against the real ft8code tool -- it
-     * was never an audio encoder). Flagged here rather than silently
-     * stubbed, so tapping Send says so instead of doing nothing.
-     */
+    /** Tx1-6 macro rows (real app: txrb1-6 radio buttons + tx1-6 text + txb1/2/4/5 send buttons) -- Send now really transmits, via {@link TxEngine}. */
     private void buildTxMacroRows() {
         // bindViews() can run again (rotation); qsoStandardPage is a fresh,
-        // empty container each time, but this list is an instance field, so
-        // it needs clearing too or old EditTexts from the previous layout
-        // pile up stale entries alongside the new ones.
+        // empty container each time, but these lists are instance fields, so
+        // they need clearing too or old views from the previous layout pile
+        // up stale entries alongside the new ones.
         txMacroEditTexts.clear();
+        txRadioButtons.clear();
         LinearLayout container = findViewById(R.id.qsoStandardPage);
         // Not nested in a single RadioGroup: each row is its own
         // LinearLayout (a RadioButton can only have one parent, and a
         // RadioGroup IS that parent, which would conflict with laying
         // each one out alongside its EditText/Button). Exclusivity across
         // rows is managed by hand below instead.
-        List<RadioButton> allTxRadios = new ArrayList<>();
 
         for (int i = 0; i < TX_TEMPLATES.length; i++) {
             int txNumber = i + 1;
+            int txIndex = i;
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setPadding(0, 4, 0, 4);
@@ -779,12 +908,8 @@ public final class MainActivity extends AppCompatActivity {
             if (txNumber == 1) {
                 radioButton.setChecked(true);
             }
-            allTxRadios.add(radioButton);
-            radioButton.setOnClickListener(v -> {
-                for (RadioButton rb : allTxRadios) {
-                    rb.setChecked(rb == radioButton);
-                }
-            });
+            txRadioButtons.add(radioButton);
+            radioButton.setOnClickListener(v -> selectTxSlot(txIndex));
             row.addView(radioButton);
 
             EditText editText = new EditText(this);
@@ -797,12 +922,97 @@ public final class MainActivity extends AppCompatActivity {
 
             Button sendButton = new Button(this);
             sendButton.setText("Tx" + txNumber);
-            sendButton.setOnClickListener(v -> Toast.makeText(this,
-                    "Tx not implemented yet -- needs a GFSK audio synthesizer (not built in this port)",
-                    Toast.LENGTH_LONG).show());
+            sendButton.setOnClickListener(v -> sendTx(txIndex, editText.getText().toString()));
             row.addView(sendButton);
 
             container.addView(row);
+        }
+        refreshTxMacroText();
+    }
+
+    /** Selects one Tx slot's radio button, unchecking the rest -- used both by the row's own click listener and by programmatic selection (force-call-1st, alternate F1-F6). */
+    private void selectTxSlot(int index) {
+        for (int i = 0; i < txRadioButtons.size(); i++) {
+            txRadioButtons.get(i).setChecked(i == index);
+        }
+    }
+
+    /** Real Tx: encodes, synthesizes, and transmits {@code messageText} via {@link TxEngine}. Requires Enable Tx armed first -- matches the real app's own Tx-disabled-by-default safety posture. */
+    private void sendTx(int txIndex, String messageText) {
+        if (!btnEnableTx.isChecked()) {
+            Toast.makeText(this, "Enable Tx first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (txEngine.isTransmitting()) {
+            Toast.makeText(this, "Already transmitting", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String message = messageText.trim();
+        if (message.contains("MYCALL") || message.contains("GRID") || message.contains("CALL")) {
+            Toast.makeText(this, "Set My Call/My Grid (Settings) and a DX Call first", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        txEngine.send(currentMode, message, currentRxFrequencyHz, StationSettings.txWatchdogMinutes(this),
+                new TxEngine.Listener() {
+                    @Override
+                    public void onTxScheduled(String msg, long startAtEpochMillis) {
+                        statusBarText.setText("Tx armed: " + msg);
+                        if (StationSettings.txMessagesToRxWindow(MainActivity.this)) {
+                            rxFrequencyText.append("Tx: " + msg + "\n");
+                        }
+                    }
+
+                    @Override
+                    public void onTxFinished(String msg, boolean watchdogTriggered) {
+                        statusBarText.setText(btnMonitor.isChecked() ? "Rx -- monitoring " + currentMode : "Idle");
+                        if (watchdogTriggered) {
+                            Toast.makeText(MainActivity.this,
+                                    "Tx watchdog force-stopped a stuck transmission", Toast.LENGTH_LONG).show();
+                        }
+                        if (isSentAsFreeTextOrSeventyThree(msg) && StationSettings.disableTxOn73(MainActivity.this)) {
+                            btnEnableTx.setChecked(false);
+                        }
+                    }
+
+                    @Override
+                    public void onTxError(String reason) {
+                        statusBarText.setText(btnMonitor.isChecked() ? "Rx -- monitoring " + currentMode : "Idle");
+                        Toast.makeText(MainActivity.this, "Tx error: " + reason, Toast.LENGTH_LONG).show();
+                    }
+                });
+    }
+
+    /** Real app (mainwindow.cpp): disable_TX_on_73 fires on "73" or any other free-text message, which in this port's fixed Tx1-6 standard set just means Tx6 ("... 73"). */
+    private static boolean isSentAsFreeTextOrSeventyThree(String message) {
+        String upper = message.trim().toUpperCase(Locale.US);
+        return upper.equals("73") || upper.endsWith(" 73");
+    }
+
+    /** Settings/General's "Alternate F1-F6 bindings": F1-F6 send Tx1-6 instead of acting as app shortcuts (this port has none bound to F-keys either way, so the "else" case is simply no-op here). */
+    @Override
+    public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (StationSettings.alternateF1F6(this)) {
+            int txIndex = txIndexForFKey(keyCode);
+            if (txIndex >= 0 && txIndex < txMacroEditTexts.size()) {
+                selectTxSlot(txIndex);
+                btnEnableTx.setChecked(true);
+                sendTx(txIndex, txMacroEditTexts.get(txIndex).getText().toString());
+                return true;
+            }
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    private static int txIndexForFKey(int keyCode) {
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_F1: return 0;
+            case KeyEvent.KEYCODE_F2: return 1;
+            case KeyEvent.KEYCODE_F3: return 2;
+            case KeyEvent.KEYCODE_F4: return 3;
+            case KeyEvent.KEYCODE_F5: return 4;
+            case KeyEvent.KEYCODE_F6: return 5;
+            default: return -1;
         }
     }
 }

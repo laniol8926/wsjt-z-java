@@ -104,6 +104,32 @@
         </ScrollView>
     </LinearLayout>
 
+    <!-- DX Call (real app: ui->dxCallEntry): the other station's callsign,
+         substituted into the Tx2-6 templates' "CALL" placeholder. Set by
+         tapping a Band Activity line (this port's touch equivalent of the
+         real app's double-click-to-select), or typed directly. -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
+        android:gravity="center_vertical">
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="DX Call" />
+        <EditText
+            android:id="@+id/dxCallEditText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:inputType="textCapCharacters"
+            android:fontFamily="monospace"
+            android:maxLines="1" />
+    </LinearLayout>
+
     <!-- Pwr meter (real app: signal_meter_widget, a vertical slider next to
          the QSO controls grid). Hidden together with the QSO controls group
          below under View - Mini, same grouping as on_cbMini_toggled(). -->
@@ -258,15 +284,13 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:textOn="Tx Enabled"
-                android:textOff="Enable Tx"
-                android:enabled="false" />
+                android:textOff="Enable Tx" />
 
             <Button
                 android:id="@+id/btnHaltTx"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Halt Tx"
-                android:enabled="false" />
+                android:text="Halt Tx" />
 
             <Button
                 android:id="@+id/btnTune"

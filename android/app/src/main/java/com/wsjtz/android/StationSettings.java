@@ -53,6 +53,21 @@ final class StationSettings {
     private static final String KEY_RIG_PROTOCOL = "rig_protocol";
     private static final String KEY_RIG_BAUD_RATE = "rig_baud_rate";
     private static final String KEY_RIG_POLL_INTERVAL_SECONDS = "rig_poll_interval_seconds";
+    private static final String KEY_DX_CALL = "dx_call";
+    private static final String KEY_TX_TO_RX_WINDOW = "tx_to_rx_window";
+    private static final String KEY_HIGHLIGHT_DX = "highlight_dx";
+    private static final String KEY_MONITOR_LAST_USED = "monitor_last_used";
+    private static final String KEY_LAST_MONITORED_FREQUENCY_HZ = "last_monitored_frequency_hz";
+    private static final String KEY_QUICK_CALL = "quick_call";
+    private static final String KEY_DISABLE_TX_ON_73 = "disable_tx_on_73";
+    private static final String KEY_FORCE_CALL_1ST = "force_call_1st";
+    private static final String KEY_ALTERNATE_F1F6 = "alternate_f1f6";
+    private static final String KEY_CW_ID_AFTER_73 = "cw_id_after_73";
+    private static final String KEY_CW_ID_INTERVAL_MINUTES = "cw_id_interval_minutes";
+    private static final String KEY_ENABLE_VHF_FEATURES = "enable_vhf_features";
+    private static final String KEY_TX_QSY_ALLOWED = "tx_qsy_allowed";
+    private static final String KEY_TX_WATCHDOG_MINUTES = "tx_watchdog_minutes";
+    private static final String KEY_DECODE_AFTER_EME_DELAY = "decode_after_eme_delay";
 
     /** {@link #rigProtocol}'s persisted values: matches no rig configured / {@code RigManager.ProtocolType} ordinals. */
     static final int RIG_PROTOCOL_NONE = -1;
@@ -371,6 +386,162 @@ final class StationSettings {
 
     static void setRigPollIntervalSeconds(Context context, int seconds) {
         prefs(context).edit().putInt(KEY_RIG_POLL_INTERVAL_SECONDS, seconds).apply();
+    }
+
+    static String dxCall(Context context) {
+        return prefs(context).getString(KEY_DX_CALL, "");
+    }
+
+    static void setDxCall(Context context, String call) {
+        prefs(context).edit().putString(KEY_DX_CALL, call.trim().toUpperCase(java.util.Locale.US)).apply();
+    }
+
+    /** Real app default: true (Configuration::TX_messages_, "Tx2QSO" setting) -- echoes sent Tx text into the Rx Frequency window. */
+    static boolean txMessagesToRxWindow(Context context) {
+        return prefs(context).getBoolean(KEY_TX_TO_RX_WINDOW, true);
+    }
+
+    static void setTxMessagesToRxWindow(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_TX_TO_RX_WINDOW, value).apply();
+    }
+
+    /** Real app default: false (Configuration::highlightDX_, "highlightDX" setting) -- highlights the current DX Call's own decodes in Band Activity. */
+    static boolean highlightDx(Context context) {
+        return prefs(context).getBoolean(KEY_HIGHLIGHT_DX, false);
+    }
+
+    static void setHighlightDx(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_HIGHLIGHT_DX, value).apply();
+    }
+
+    /** Real app default: false (Configuration::monitor_last_used_, "MonitorLastUsed" setting). */
+    static boolean monitorLastUsed(Context context) {
+        return prefs(context).getBoolean(KEY_MONITOR_LAST_USED, false);
+    }
+
+    static void setMonitorLastUsed(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_MONITOR_LAST_USED, value).apply();
+    }
+
+    /** Remembered purely in-app (no CAT read required) each time Monitor is stopped. */
+    static int lastMonitoredFrequencyHz(Context context) {
+        return prefs(context).getInt(KEY_LAST_MONITORED_FREQUENCY_HZ, -1);
+    }
+
+    static void setLastMonitoredFrequencyHz(Context context, int hz) {
+        prefs(context).edit().putInt(KEY_LAST_MONITORED_FREQUENCY_HZ, hz).apply();
+    }
+
+    /** Real app default: false (Configuration::quick_call_, "QuickCall" setting) -- double-clicking a call also arms Tx. */
+    static boolean quickCall(Context context) {
+        return prefs(context).getBoolean(KEY_QUICK_CALL, false);
+    }
+
+    static void setQuickCall(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_QUICK_CALL, value).apply();
+    }
+
+    /** Real app default: false (Configuration::disable_TX_on_73_, "disable_TX_on_73" setting). */
+    static boolean disableTxOn73(Context context) {
+        return prefs(context).getBoolean(KEY_DISABLE_TX_ON_73, false);
+    }
+
+    static void setDisableTxOn73(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_DISABLE_TX_ON_73, value).apply();
+    }
+
+    /** Real app default: false (Configuration::force_call_1st_, "ForceCallFirst" setting). */
+    static boolean forceCall1st(Context context) {
+        return prefs(context).getBoolean(KEY_FORCE_CALL_1ST, false);
+    }
+
+    static void setForceCall1st(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_FORCE_CALL_1ST, value).apply();
+    }
+
+    /** Real app default: false (Configuration's "AltF1F6" setting) -- swaps F1-F6 from app shortcuts to Tx1-6 send keys. */
+    static boolean alternateF1F6(Context context) {
+        return prefs(context).getBoolean(KEY_ALTERNATE_F1F6, false);
+    }
+
+    static void setAlternateF1F6(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_ALTERNATE_F1F6, value).apply();
+    }
+
+    /**
+     * Real app default: false ("CWID after 73" setting). Matches real
+     * WSJT-Z's own behavior for this port's two modes: {@code
+     * mainwindow.cpp} unconditionally forces {@code icw[0]=0} ("No CW ID
+     * in FT4 or FT8 mode") regardless of this checkbox, since both
+     * modes' Tx periods are far too short to carry a CW ID tail --
+     * checking it is real (persists, matches the real UI exactly) but,
+     * like the real app, has no audible effect in FT8/FT4.
+     */
+    static boolean cwIdAfter73(Context context) {
+        return prefs(context).getBoolean(KEY_CW_ID_AFTER_73, false);
+    }
+
+    static void setCwIdAfter73(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_CW_ID_AFTER_73, value).apply();
+    }
+
+    /** Real app default: 0 (off). Same FT8/FT4-is-always-silent caveat as {@link #cwIdAfter73}. */
+    static int cwIdIntervalMinutes(Context context) {
+        return prefs(context).getInt(KEY_CW_ID_INTERVAL_MINUTES, 0);
+    }
+
+    static void setCwIdIntervalMinutes(Context context, int minutes) {
+        prefs(context).edit().putInt(KEY_CW_ID_INTERVAL_MINUTES, minutes).apply();
+    }
+
+    /**
+     * Real app default: false (Configuration::enable_VHF_features_,
+     * "VHFUHF" setting). Persists and matches the real UI, but most of
+     * the real effect (deepening decode search via {@code nexp_decode},
+     * extra VHF-only mode choices) needs decode-engine internals
+     * ({@code ndepth}) this project fixed by design in earlier phases --
+     * see the Band Activity VHF-contest exchange format, the one real
+     * per-decode-line effect this port can apply without touching that.
+     */
+    static boolean enableVhfFeatures(Context context) {
+        return prefs(context).getBoolean(KEY_ENABLE_VHF_FEATURES, false);
+    }
+
+    static void setEnableVhfFeatures(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_ENABLE_VHF_FEATURES, value).apply();
+    }
+
+    /** Real app default: false (Configuration::tx_QSY_allowed_, "TxQSYAllowed" setting). */
+    static boolean txQsyAllowed(Context context) {
+        return prefs(context).getBoolean(KEY_TX_QSY_ALLOWED, false);
+    }
+
+    static void setTxQsyAllowed(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_TX_QSY_ALLOWED, value).apply();
+    }
+
+    /** Real app default: 6 minutes (Configuration::watchdog_, "TxWatchdog" setting) -- hard ceiling on continuous Tx; 0 disables it (real app allows this too, at the user's own risk). */
+    static int txWatchdogMinutes(Context context) {
+        return prefs(context).getInt(KEY_TX_WATCHDOG_MINUTES, 6);
+    }
+
+    static void setTxWatchdogMinutes(Context context, int minutes) {
+        prefs(context).edit().putInt(KEY_TX_WATCHDOG_MINUTES, minutes).apply();
+    }
+
+    /**
+     * Real app default: false ("Decode after EME delay" setting). Needs
+     * {@code emedelay} decode-engine support this project fixed at 0 by
+     * design in earlier FST4/FST4W phases (see {@code Fst4BatchDecoder}/
+     * {@code Fst4wBatchDecoder}'s own docs) -- persists and matches the
+     * real UI, but genuinely has no decode-side effect yet.
+     */
+    static boolean decodeAfterEmeDelay(Context context) {
+        return prefs(context).getBoolean(KEY_DECODE_AFTER_EME_DELAY, false);
+    }
+
+    static void setDecodeAfterEmeDelay(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_DECODE_AFTER_EME_DELAY, value).apply();
     }
 
     /** Call before super.onCreate() in every Activity so the stored theme applies without a flash of the other one. */

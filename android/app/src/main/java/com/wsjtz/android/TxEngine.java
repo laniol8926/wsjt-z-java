@@ -1,0 +1,231 @@
+package com.wsjtz.android;
+
+import android.media.AudioFormat;
+import android.media.AudioTrack;
+import android.os.Handler;
+import android.os.Looper;
+
+import com.wsjtz.android.rig.RigManager;
+import com.wsjtz.ft4.Ft4TxEncoder;
+import com.wsjtz.ft8.Ft8TxEncoder;
+
+import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/**
+ * Real FT8/FT4 Tx: message text in, synthesized GFSK audio out through the
+ * device's audio output, PTT keyed via the connected rig's CAT (if any) for
+ * the exact playback window, with a hard watchdog that force-unkeys PTT
+ * regardless of what happens in between -- same failure class, same fix, as
+ * {@link RigManager#testPtt}. No rig connected is not an error: Tx still
+ * plays the synthesized audio (a VOX-keyed radio keys itself off that), it
+ * just skips the CAT key/unkey calls.
+ *
+ * <p>Tx always starts at the next UTC slot boundary for the active mode
+ * ({@link SlotTiming}), the same scheduling {@link SlotCaptureEngine} uses
+ * for Rx. Only one Tx runs at a time; a second {@link #send} call while one
+ * is in flight is rejected rather than queued.
+ */
+final class TxEngine {
+    interface Listener {
+        /** Main thread, once scheduled -- before the keyed window starts. */
+        void onTxScheduled(String message, long startAtEpochMillis);
+        /** Main thread, when the keyed window ends (normally or via watchdog). */
+        void onTxFinished(String message, boolean watchdogTriggered);
+        /** Main thread, if encoding failed or a configured rig couldn't be keyed -- nothing was transmitted. */
+        void onTxError(String reason);
+    }
+
+    private final RigManager rigManager; // nullable -- no rig configured
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService txExecutor = Executors.newSingleThreadExecutor();
+    private final AtomicBoolean transmitting = new AtomicBoolean(false);
+    private volatile Thread txThread;
+    private volatile boolean abortRequested;
+
+    TxEngine(RigManager rigManager) {
+        this.rigManager = rigManager;
+    }
+
+    boolean isTransmitting() {
+        return transmitting.get();
+    }
+
+    /** Immediately stops any in-progress Tx: unkeys PTT, stops audio. Safe to call when not transmitting. */
+    void abort() {
+        abortRequested = true;
+        Thread t = txThread;
+        if (t != null) {
+            t.interrupt();
+        }
+    }
+
+    void send(String mode, String message, int f0Hz, int watchdogMinutes, Listener listener) {
+        if (!transmitting.compareAndSet(false, true)) {
+            listener.onTxError("Already transmitting");
+            return;
+        }
+
+        int[] tones;
+        double[] wave;
+        double durationSeconds;
+        try {
+            if ("FT4".equals(mode)) {
+                tones = Ft4TxEncoder.tonesForMessage(message);
+                wave = Ft4TxEncoder.synthesizeWave(tones, f0Hz);
+                durationSeconds = Ft4TxEncoder.TX_DURATION_SECONDS;
+            } else {
+                tones = Ft8TxEncoder.tonesForMessage(message);
+                wave = Ft8TxEncoder.synthesizeWave(tones, f0Hz);
+                durationSeconds = Ft8TxEncoder.TX_DURATION_SECONDS;
+            }
+        } catch (RuntimeException e) {
+            transmitting.set(false);
+            listener.onTxError("Could not encode \"" + message + "\": " + e.getMessage());
+            return;
+        }
+
+        double periodSeconds = SlotTiming.periodSecondsForMode(mode);
+        long startAt = SlotTiming.nextSlotBoundaryMillis(System.currentTimeMillis(), periodSeconds);
+        mainHandler.post(() -> listener.onTxScheduled(message, startAt));
+
+        abortRequested = false;
+        double finalDurationSeconds = durationSeconds;
+        txExecutor.execute(() -> {
+            txThread = Thread.currentThread();
+            TxOutcome outcome = runTx(wave, finalDurationSeconds, startAt, watchdogMinutes);
+            transmitting.set(false);
+            txThread = null;
+            mainHandler.post(() -> {
+                if (outcome.error != null) {
+                    listener.onTxError(outcome.error);
+                } else {
+                    listener.onTxFinished(message, outcome.watchdogTriggered);
+                }
+            });
+        });
+    }
+
+    private static final class TxOutcome {
+        final boolean watchdogTriggered;
+        final String error;
+
+        TxOutcome(boolean watchdogTriggered, String error) {
+            this.watchdogTriggered = watchdogTriggered;
+            this.error = error;
+        }
+    }
+
+    private TxOutcome runTx(double[] wave, double durationSeconds, long startAtEpochMillis, int watchdogMinutes) {
+        if (!sleepUntil(startAtEpochMillis)) {
+            return new TxOutcome(false, null); // aborted before even keying -- not an error, just cancelled
+        }
+
+        long watchdogMs = Math.max(1, watchdogMinutes) * 60_000L;
+        // Bounds this single Tx to its own expected duration plus a safety
+        // margin, regardless of any bug in the playback path below -- the
+        // real app's full "N minutes of unattended auto-Tx" watchdog
+        // semantics apply once this port has an auto-sequencer that
+        // re-transmits on its own; every single Tx here is already well
+        // under a minute, so watchdogMinutes is mostly a sanity ceiling.
+        long perTxDeadlineMs = Math.min(watchdogMs, Math.round(durationSeconds * 1000) + 5_000);
+
+        boolean keyed = false;
+        AtomicBoolean watchdogFired = new AtomicBoolean(false);
+        Runnable forceStop = () -> {
+            watchdogFired.set(true);
+            abort();
+        };
+        mainHandler.postDelayed(forceStop, perTxDeadlineMs);
+        if (rigManager != null) {
+            rigManager.armExternalPttWatchdog(perTxDeadlineMs + 2_000);
+        }
+
+        try {
+            if (rigManager != null) {
+                try {
+                    keyed = rigManager.setPttForTx(true);
+                } catch (IOException e) {
+                    return new TxOutcome(false, "PTT key failed: " + e.getMessage());
+                }
+            }
+            playBlocking(wave);
+        } finally {
+            mainHandler.removeCallbacks(forceStop);
+            if (rigManager != null) {
+                rigManager.disarmExternalPttWatchdog();
+                if (keyed) {
+                    try {
+                        rigManager.setPttForTx(false);
+                    } catch (IOException ignored) {
+                    }
+                }
+            }
+        }
+        return new TxOutcome(watchdogFired.get(), null);
+    }
+
+    private void playBlocking(double[] wave) {
+        short[] pcm = new short[wave.length];
+        for (int i = 0; i < wave.length; i++) {
+            double clamped = Math.max(-1.0, Math.min(1.0, wave[i]));
+            pcm[i] = (short) Math.round(clamped * Short.MAX_VALUE);
+        }
+
+        int sampleRateHz = SlotTiming.SAMPLE_RATE_HZ;
+        AudioTrack track = new AudioTrack.Builder()
+                .setAudioFormat(new AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRateHz)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build())
+                .setBufferSizeInBytes(pcm.length * 2)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build();
+        try {
+            track.write(pcm, 0, pcm.length);
+            track.play();
+            long durationMs = Math.round(pcm.length * 1000.0 / sampleRateHz);
+            sleepUpToUnlessAborted(durationMs);
+        } finally {
+            track.stop();
+            track.release();
+        }
+    }
+
+    /** Sleeps up to durationMs, returning early (without throwing) if abort()/interrupt fires. */
+    private void sleepUpToUnlessAborted(long durationMs) {
+        long deadline = System.currentTimeMillis() + durationMs;
+        while (!abortRequested) {
+            long remaining = deadline - System.currentTimeMillis();
+            if (remaining <= 0) {
+                return;
+            }
+            try {
+                Thread.sleep(Math.min(remaining, 200));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+        }
+    }
+
+    /** Returns false if aborted before reaching targetMillis. */
+    private boolean sleepUntil(long targetMillis) {
+        while (!abortRequested) {
+            long remaining = targetMillis - System.currentTimeMillis();
+            if (remaining <= 0) {
+                return true;
+            }
+            try {
+                Thread.sleep(Math.min(remaining, 200));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return false;
+    }
+}

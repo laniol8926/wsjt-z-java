@@ -29,6 +29,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.google.android.material.tabs.TabLayout;
 import com.wsjtz.android.rig.FreqAndMode;
+import com.wsjtz.android.rig.RigConnectionHolder;
 import com.wsjtz.android.rig.RigManager;
 
 import java.io.IOException;
@@ -159,7 +160,7 @@ public final class SettingsActivity extends AppCompatActivity {
         addDisabledRow(page, "Message generation for type 2 compound callsign holders: Full call in Tx3");
 
         addHeader(page, "Display");
-        addNote(page, "Distance/bearing/miles and DXCC/prefix affect Band Activity's real layout; \"Tx messages to Rx frequency window\" needs a Tx path this port doesn't have, and \"Highlight current DX\" needs a tracked current-QSO-partner call this port doesn't keep.");
+        addNote(page, "Distance/bearing/miles and DXCC/prefix affect Band Activity's real layout.");
         addCheckbox(page, "Blank line between decoding periods", StationSettings.blankLineBetweenPeriods(this),
                 checked -> StationSettings.setBlankLineBetweenPeriods(this, checked));
         addCheckbox(page, "Start new period decodes at top", StationSettings.startNewPeriodAtTop(this),
@@ -173,35 +174,57 @@ public final class SettingsActivity extends AppCompatActivity {
                 checked -> StationSettings.setShowBearing(this, checked));
         addCheckbox(page, "Display distance in miles", StationSettings.miles(this),
                 checked -> StationSettings.setMiles(this, checked));
-        addDisabledCheckbox(page, "Tx messages to Rx frequency window");
+        addCheckbox(page, "Tx messages to Rx frequency window", StationSettings.txMessagesToRxWindow(this),
+                checked -> StationSettings.setTxMessagesToRxWindow(this, checked));
         addCheckbox(page, "Show DXCC, grid, and worked-before status", StationSettings.showDxcc(this),
                 checked -> StationSettings.setShowDxcc(this, checked));
         addCheckbox(page, "Show principal prefix instead of country name", StationSettings.principalPrefix(this),
                 checked -> StationSettings.setPrincipalPrefix(this, checked));
-        addDisabledCheckbox(page, "Highlight current DX");
+        addCheckbox(page, "Highlight current DX", StationSettings.highlightDx(this),
+                checked -> StationSettings.setHighlightDx(this, checked));
 
         addHeader(page, "Behavior");
         addCheckbox(page, "Monitor off at startup", StationSettings.monitorOffAtStartup(this),
                 checked -> StationSettings.setMonitorOffAtStartup(this, checked));
-        for (String label : new String[] {
-            "Monitor returns to last used frequency",
-            "Double-click on call sets Tx enable", "Disable Tx after sending 73",
-            "Calling CQ forces Call 1st", "Alternate F1-F6 bindings", "CW ID after 73",
-            "Enable VHF and submode features", "Allow Tx frequency changes while transmitting",
-            "Decode after EME delay"
-        }) {
-            addDisabledCheckbox(page, label);
-        }
+        addCheckbox(page, "Monitor returns to last used frequency", StationSettings.monitorLastUsed(this),
+                checked -> StationSettings.setMonitorLastUsed(this, checked));
+        addCheckbox(page, "Double-click on call sets Tx enable", StationSettings.quickCall(this),
+                checked -> StationSettings.setQuickCall(this, checked));
+        addCheckbox(page, "Disable Tx after sending 73", StationSettings.disableTxOn73(this),
+                checked -> StationSettings.setDisableTxOn73(this, checked));
+        addCheckbox(page, "Calling CQ forces Call 1st", StationSettings.forceCall1st(this),
+                checked -> StationSettings.setForceCall1st(this, checked));
+        addCheckbox(page, "Alternate F1-F6 bindings", StationSettings.alternateF1F6(this),
+                checked -> StationSettings.setAlternateF1F6(this, checked));
+        addNote(page, "CW ID after 73 / Periodic CW ID Interval: real, persisted settings, but -- exactly "
+                + "matching the real app -- have no audible effect in FT8 or FT4. WSJT-Z itself forces no "
+                + "CW ID in either mode (mainwindow.cpp: \"No CW ID in FT4 or FT8 mode\"), since both "
+                + "modes' Tx periods are far too short to carry one.");
+        addCheckbox(page, "CW ID after 73", StationSettings.cwIdAfter73(this),
+                checked -> StationSettings.setCwIdAfter73(this, checked));
+        addCheckbox(page, "Enable VHF and submode features", StationSettings.enableVhfFeatures(this),
+                checked -> StationSettings.setEnableVhfFeatures(this, checked));
+        addNote(page, "Mostly a persisted stub: the real effect (deeper decode search, extra VHF-only "
+                + "modes) needs decode-engine internals (ndepth) this project fixed by design in earlier "
+                + "phases.");
+        addCheckbox(page, "Allow Tx frequency changes while transmitting", StationSettings.txQsyAllowed(this),
+                checked -> StationSettings.setTxQsyAllowed(this, checked));
+        addCheckbox(page, "Decode after EME delay", StationSettings.decodeAfterEmeDelay(this),
+                checked -> StationSettings.setDecodeAfterEmeDelay(this, checked));
+        addNote(page, "Persisted stub: needs emedelay decode-engine support this project fixed at 0 by "
+                + "design in the FST4/FST4W phases.");
         addCheckbox(page, "Single decode", StationSettings.singleDecode(this),
                 checked -> StationSettings.setSingleDecode(this, checked));
-        addDisabledRow(page, "Tx watchdog: 3 minutes");
-        addDisabledRow(page, "Periodic CW ID Interval: 0");
+        addIntEditText(page, "Tx watchdog (minutes, 0 = off)", StationSettings.txWatchdogMinutes(this),
+                minutes -> StationSettings.setTxWatchdogMinutes(this, minutes));
+        addIntEditText(page, "Periodic CW ID Interval (minutes, 0 = off)", StationSettings.cwIdIntervalMinutes(this),
+                minutes -> StationSettings.setCwIdIntervalMinutes(this, minutes));
     }
 
     // ---- Radio --------------------------------------------------------
 
     private void buildRadioPage(LinearLayout page) {
-        rigManager = new RigManager(this);
+        rigManager = RigConnectionHolder.get(this);
 
         addHeader(page, "Rig");
         addNote(page, "Two CAT dialects cover everything on hand: Yaesu FT-817-style binary "
@@ -315,9 +338,10 @@ public final class SettingsActivity extends AppCompatActivity {
         testPttButton.setText("Test PTT");
         testPttButton.setOnClickListener(v -> confirmAndTestPtt());
         page.addView(testPttButton);
-        addNote(page, "Test PTT keys a real, unmodulated carrier for about 1 second -- there's no "
-                + "Tx audio synthesizer in this port yet to modulate it. A watchdog forces PTT back "
-                + "off on a timeout no matter what.");
+        addNote(page, "Test PTT keys a real, unmodulated carrier for about 1 second -- deliberately "
+                + "separate from a real FT8/FT4 Tx (main screen's Tx1-6 buttons), which modulates the "
+                + "keyed carrier with the real synthesized audio instead. A watchdog forces PTT back "
+                + "off on a timeout no matter what, for both.");
 
         addDisabledRow(page, "Hamlib Version: not applicable -- this port speaks the Yaesu FT-817 "
                 + "and Kenwood TS-480 CAT dialects directly, not via Hamlib.");
@@ -415,9 +439,10 @@ public final class SettingsActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (rigManager != null) {
-            rigManager.disconnect();
-        }
+        // Deliberately does NOT disconnect: rigManager is RigConnectionHolder's
+        // shared instance now, so MainActivity's TxEngine needs it to stay
+        // connected after this screen closes. Disconnecting is the explicit
+        // "Disconnect" button's job.
     }
 
     // ---- Audio ----------------------------------------------------------

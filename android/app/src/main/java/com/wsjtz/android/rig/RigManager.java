@@ -67,7 +67,7 @@ public final class RigManager {
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
 
     private UsbSerialPort openPort;
-    private RigProtocol protocol;
+    private volatile RigProtocol protocol; // read from TxEngine's own Tx thread, written on ioExecutor -- must be visible across both
     private Runnable pttWatchdog;
 
     public RigManager(Context context) {
@@ -217,6 +217,49 @@ public final class RigManager {
                 postError(callback, "PTT test failed: " + e.getMessage());
             }
         });
+    }
+
+    /**
+     * Synchronous key/unkey for {@code TxEngine}'s own dedicated Tx thread
+     * (never the main thread -- this blocks on serial I/O). Unlike {@link
+     * #testPtt}, real Tx needs PTT held for the exact duration of a
+     * synthesized audio buffer rather than a fixed 1s test pulse, so the
+     * watchdog here is armed/disarmed by the caller around its own actual
+     * playback window instead of a fixed delay baked into this method.
+     * Returns {@code false} (not connected) when no rig is configured --
+     * callers should treat that as "proceed audio-only" (VOX-keyed radios),
+     * not as an error.
+     */
+    public boolean setPttForTx(boolean on) throws IOException {
+        RigProtocol current = protocol;
+        if (current == null) {
+            return false;
+        }
+        current.setPtt(on);
+        return true;
+    }
+
+    /** Arms the same hard watchdog {@link #testPtt} uses, for {@code TxEngine} to cover its own (longer, variable-length) keyed window. */
+    public void armExternalPttWatchdog(long delayMs) {
+        armPttWatchdogDelay(delayMs);
+    }
+
+    public void disarmExternalPttWatchdog() {
+        disarmPttWatchdog();
+    }
+
+    private void armPttWatchdogDelay(long delayMs) {
+        RigProtocol current = protocol;
+        if (current == null) {
+            return;
+        }
+        pttWatchdog = () -> ioExecutor.execute(() -> {
+            try {
+                current.setPtt(false);
+            } catch (IOException ignored) {
+            }
+        });
+        mainHandler.postDelayed(pttWatchdog, delayMs);
     }
 
     private void armPttWatchdog(RigProtocol current) {

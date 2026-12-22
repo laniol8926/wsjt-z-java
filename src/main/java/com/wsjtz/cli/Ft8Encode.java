@@ -1,5 +1,6 @@
 package com.wsjtz.cli;
 
+import com.wsjtz.ft8.Ft8TxEncoder;
 import com.wsjtz.ft8.ldpc.Ldpc174_91Encoder;
 import com.wsjtz.ft8.message.Packjt77;
 
@@ -11,15 +12,12 @@ import com.wsjtz.ft8.message.Packjt77;
  * project's encode path against the real compiled {@code ft8code}
  * binary. Not part of the ported application itself -- a verification
  * tool only, reusing {@link Packjt77#pack} and {@link Ldpc174_91Encoder
- * #encode} directly, plus the same Costas/Gray tone mapping {@code
- * CandidateDecoder}'s own {@code toneFromMessage} uses for its
- * post-decode SNR estimate.
+ * #encode} directly, plus {@link Ft8TxEncoder#toneFromCodeword}, the same
+ * Costas/Gray tone mapping the real Android app's Tx engine uses.
  *
  * <p>Usage: {@code ft8encode "message"}
  */
 public final class Ft8Encode {
-    private static final int[] ICOS7 = {3, 1, 4, 0, 6, 5, 2};
-    private static final int[] GRAYMAP = {0, 1, 3, 2, 5, 6, 4, 7};
     private static final int NN = 79;
 
     private Ft8Encode() {}
@@ -53,33 +51,13 @@ public final class Ft8Encode {
         System.out.println(bitsToString(parity83));
         System.out.println();
 
-        int[] itone = toneFromCodeword(codeword);
+        int[] itone = Ft8TxEncoder.toneFromCodeword(codeword);
         System.out.println("Channel symbols (" + NN + " tones):");
         StringBuilder sb = new StringBuilder();
         for (int t : itone) {
             sb.append(t);
         }
         System.out.println(sb);
-    }
-
-    private static int[] toneFromCodeword(int[] codeword) {
-        int[] itone = new int[NN];
-        for (int i = 0; i < 7; i++) {
-            itone[i] = ICOS7[i];
-            itone[36 + i] = ICOS7[i];
-            itone[NN - 7 + i] = ICOS7[i];
-        }
-        int k = 7;
-        for (int j = 1; j <= 58; j++) {
-            int i = 3 * j - 2; // 1-indexed codeword bit position
-            k = k + 1;
-            if (j == 30) {
-                k = k + 7;
-            }
-            int indx = codeword[i - 1] * 4 + codeword[i] * 2 + codeword[i + 1];
-            itone[k - 1] = GRAYMAP[indx];
-        }
-        return itone;
     }
 
     private static String bitsToString(int[] bits) {
