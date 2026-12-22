@@ -250,9 +250,7 @@ public final class MainActivity extends AppCompatActivity {
         btnTune.setOnCheckedChangeListener((button, checked) -> {
             if (checked) {
                 if (!btnEnableTx.isChecked()) {
-                    Toast.makeText(this, "Enable Tx first", Toast.LENGTH_SHORT).show();
-                    btnTune.setChecked(false);
-                    return;
+                    btnEnableTx.setChecked(true); // Tune arms Tx itself, same as the real app -- no separate "enable first" step
                 }
                 statusBarText.setText("Tuning: " + currentRxFrequencyHz + " Hz");
                 txEngine.startTune(currentRxFrequencyHz, StationSettings.txWatchdogMinutes(this), new TxEngine.TuneListener() {

@@ -1406,6 +1406,60 @@ message.
   noted just above for message Tx -- that's for the user to trigger
   themselves.
 
+### Phase 19 continued — live Tx verified; a real stuck-PTT bug fixed; real CAT PTT still open
+
+With the user's confirmation that nothing was connected via Settings >
+Radio this session (double-checked independently: no open file
+descriptor from the app to any USB device, and `dumpsys usb`'s client
+list didn't list the app either), both Tune and a real message Tx
+(TX1, "CQ AI5II EM71HF") were fired live on-device for the first time
+-- audio-only, since nothing could key anything. Both worked cleanly
+end to end: Tune's status bar showed "Tuning: 1500 Hz" and reverted
+correctly on stop; the message Tx showed "Tx armed: ...", appended the
+"Tx: ..." line to the Rx Frequency window (confirming "Tx messages to
+Rx frequency window" for real), played the full ~12.64s synthesized
+waveform, and returned cleanly to "Rx -- monitoring FT8". No
+exceptions in logcat either time.
+
+- **Tune now auto-enables Tx** instead of refusing when Enable Tx
+  isn't already armed -- closer to the real app, which has no separate
+  "enable first" step for Tune at all.
+- **A real stuck-PTT bug, found from the user's own hands-on testing
+  with an actual radio connected (an mcHF running UHSDR firmware) and
+  fixed**: `TxEngine.runTx`/`runTune` armed the rig's PTT-key-on
+  command, but if reading its ack byte threw (timeout, wrong ack
+  format, anything), they returned immediately with `keyed` still
+  `false` -- skipping the `finally` block's own unkey call entirely,
+  on the mistaken assumption that an ack failure meant the rig never
+  keyed. It doesn't: the key-on command byte(s) may already have
+  reached the rig and taken effect before the ack read ever times out.
+  Left unfixed, a real rig in that state would only unkey itself once
+  the independent watchdog timer fired minutes later -- the same
+  failure class flagged elsewhere in this project's history
+  (unattended stuck-TX incidents). `RigManager.testPtt` already had
+  the right defensive pattern ("key-down may have already gone out;
+  try once more to unkey before reporting"); `runTx`/`runTune` just
+  hadn't carried it forward. Fixed to match.
+- **Real CAT PTT itself still doesn't key the mcHF -- not yet
+  root-caused, and deliberately not "fixed" by reaching for Hamlib
+  without narrowing it down first.** Research into UHSDR's own CAT
+  documentation surfaced two facts that point away from "this port's
+  protocol code is wrong" and toward "something else is blocking it
+  independent of CAT altogether": UHSDR's wiki states WSJT-X and
+  FLDigi already work against the mcHF through Hamlib's own FT-817
+  backend -- i.e. the FT-817-over-CAT approach this port already takes
+  is the known-working one, not a dead end needing Hamlib specifically
+  -- and, separately, **the mcHF has its own front-panel "Disable TX"
+  safety toggle** (long-press F5; the display grays out when engaged,
+  and "TRX will not switch into TX mode" regardless of what CAT sends)
+  plus a documented UHSDR limitation that **CAT PTT in CW mode is
+  "not supported yet"** (the FAQ's own wording), with USB/LSB named as
+  the modes to test PTT in instead. Either of those would make CAT PTT
+  look exactly like what was reported -- commands accepted, nothing
+  keys -- with nothing wrong in this port's code at all. Next step
+  before any Hamlib work: confirm on the radio itself that TX isn't
+  disabled and that it's in USB or LSB (not CW), then retest.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against

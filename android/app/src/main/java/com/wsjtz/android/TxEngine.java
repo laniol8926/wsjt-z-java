@@ -166,6 +166,13 @@ final class TxEngine {
                 try {
                     keyed = rigManager.setPttForTx(true);
                 } catch (IOException e) {
+                    // See the matching comment in runTx: the key-on command may
+                    // already have reached the rig even though reading its ack
+                    // failed, so always try once more to unkey before reporting.
+                    try {
+                        rigManager.setPttForTx(false);
+                    } catch (IOException ignored) {
+                    }
                     return new TxOutcome(false, "PTT key failed: " + e.getMessage());
                 }
             }
@@ -261,6 +268,15 @@ final class TxEngine {
                 try {
                     keyed = rigManager.setPttForTx(true);
                 } catch (IOException e) {
+                    // The key-on command may already have reached the rig even though
+                    // reading its ack failed (e.g. a rig that doesn't ack the same way
+                    // the protocol expects) -- try once more to unkey before reporting,
+                    // same defensive pattern as RigManager.testPtt. Never trust "the ack
+                    // read threw" to mean "the rig didn't key".
+                    try {
+                        rigManager.setPttForTx(false);
+                    } catch (IOException ignored) {
+                    }
                     return new TxOutcome(false, "PTT key failed: " + e.getMessage());
                 }
             }
