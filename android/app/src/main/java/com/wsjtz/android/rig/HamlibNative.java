@@ -37,4 +37,10 @@ final class HamlibNative {
 
     /** Returns Hamlib's mode name (e.g. "USB", "LSB"), or "" on failure. */
     static native String nativeGetMode(long handle);
+
+    /** RIG_LEVEL_RFPOWER, normalized 0-100 (%) at this boundary -- Hamlib itself works in 0.0-1.0 float. Returns RIG_OK (0) on success, negative otherwise. */
+    static native int nativeSetPowerPercent(long handle, int percent);
+
+    /** Returns 0-100 (%), or -1 on failure/unsupported (e.g. a rig backend with no RFPOWER level, or a hand-rolled non-Hamlib protocol never reaches this at all). */
+    static native int nativeGetPowerPercent(long handle);
 }

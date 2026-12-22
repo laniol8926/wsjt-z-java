@@ -71,6 +71,22 @@ final class HamlibRigProtocol implements RigProtocol {
     }
 
     @Override
+    public void setPowerPercent(int percent) throws IOException {
+        if (HamlibNative.nativeSetPowerPercent(handle, percent) != 0) {
+            throw new IOException("Hamlib rig_set_level(RFPOWER) failed -- this rig's backend may not support it");
+        }
+    }
+
+    @Override
+    public int getPowerPercent() throws IOException {
+        int percent = HamlibNative.nativeGetPowerPercent(handle);
+        if (percent < 0) {
+            throw new IOException("Hamlib rig_get_level(RFPOWER) failed -- this rig's backend may not support it");
+        }
+        return percent;
+    }
+
+    @Override
     public void close() {
         HamlibNative.nativeClose(handle);
         bridge.close();

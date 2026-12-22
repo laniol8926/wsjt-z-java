@@ -1758,6 +1758,78 @@ spinner's frequency retune and Test PTT's keying, both halves of real
 CAT control (set frequency, set PTT) are now confirmed working
 end-to-end against real hardware, independently of each other.
 
+### Phase 19 continued — an RF Pwr slider, and "remember power settings by band"
+
+The main screen gained a new "RF Pwr" row (a `SeekBar` + percentage
+readout) directly under the Band row -- the real desktop app (and
+WSJT-X itself) has no Tx-power UI at all, so this exists purely as the
+manual control Settings/Audio's "Remember power settings by band" (two
+checkboxes, Transmit and Tune, previously disabled stubs) needs
+something real to actually remember. Hamlib-only, same as everything
+else CAT-related in this port: `rig_set_level`/`rig_get_level` against
+`RIG_LEVEL_RFPOWER`, added as a new `nativeSetPowerPercent`/
+`nativeGetPowerPercent` JNI pair in `hamlib_jni.c` -- Hamlib's own
+convention for this level is a normalized `float` in `[0.0, 1.0]`
+(confirmed from `rig.h`'s own comment), so the Java side works in a
+plain 0-100% and the JNI boundary just divides/multiplies by 100. The
+two hand-rolled CAT dialects (Yaesu FT-817-style, Kenwood TS-480-style)
+have no power-level command in their real spec at all, so
+`RigProtocol.setPowerPercent`/`getPowerPercent` throw by default and
+only `HamlibRigProtocol` overrides them.
+
+"Remember power settings by band" now does what its name says:
+Transmit remembers the slider's last position per band for normal
+operation (`StationSettings.txPowerForBand`/`setTxPowerForBand`); Tune
+remembers a separate (typically lower, to protect the antenna tuner/
+finals) power for Tune, applied automatically right before Tune keys
+(`btnTune`'s checked-listener) and handed back to the remembered
+Transmit power the moment Tune stops, whether that's a normal finish,
+an error, or `Halt Tx`. Both are plain per-band `SharedPreferences` int
+maps, keyed off `Band.name()`, with a `-1` sentinel for "nothing
+remembered yet on this band" -- switching to a band with no stored
+value just leaves the slider wherever it already was, same "do nothing
+you can't do faithfully" treatment used elsewhere in this port.
+
+**Verified against real hardware -- and a genuine backend limitation
+found in the process.** Dragging the slider with the mcHF connected
+does reach real Hamlib CAT, confirmed from `hamlib_jni`'s own debug
+log (`rig_set_level called`) -- but it fails every time, and reading
+`rigs/yaesu/ft847.c`'s `mchfqrp_caps` directly explains why:
+`.has_set_level = RIG_LEVEL_BAND_SELECT` is the *only* level this
+specific Hamlib backend declares settable. `rig_set_level()`'s own
+frontend (`src/settings.c`) checks that before ever taking the port
+lock, so the rejection is immediate and harmless -- confirmed zero
+bytes ever reach the real serial port for a rejected call, so it can't
+interfere with anything else talking to the rig at the same time (a
+live concern, since "remember power by band" auto-fires one of these
+right after a Band retune). In short: the slider, the per-band
+persistence, and the error handling are all real and proven correct,
+but on this specific rig/backend there is no CAT command that can
+actually move real RF output -- confirmed directly from the real
+M0NKA mcHF QRP owner: the power the radio actually transmits is set by
+the mcHF's own front-panel/menu control (itself really an audio-drive
+level feeding the PA, not a separate watts setting), with no CAT
+equivalent in this backend to reach it. The feature should work
+end-to-end on any of the many Hamlib-supported rigs whose backend
+does declare `RIG_LEVEL_RFPOWER` settable; it's a confirmed no-op
+specifically for this user's own mcHF/RS-978.
+
+**A related, non-bug discovery while testing this:** Android's
+`Spinner` only fires its selection callback when the tapped item
+differs from the one already selected -- tapping the Band spinner's
+*already-selected* entry again is a silent no-op and does not resend
+a Set Frequency command. This isn't new behavior, but it was only
+just noticed, mid-session, when a retune that genuinely failed to
+take hardware effect (Hamlib reported `RIG_OK`; the real rig's display
+didn't move -- the same intermittent non-response documented in the
+subsection above, with `ft847_set_freq` confirmed from source to read
+back no acknowledgement at all for Set Frequency, unlike Set PTT)
+could not be retried by re-tapping the same band; switching to a
+different band and back was needed to force a fresh command. No code
+change was made for this -- it's standard `Spinner` semantics, not a
+bug in this port -- but it's worth knowing: if a Band retune doesn't
+visibly take, re-selecting the same entry won't help.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against

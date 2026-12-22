@@ -70,6 +70,12 @@ final class StationSettings {
     private static final String KEY_TX_QSY_ALLOWED = "tx_qsy_allowed";
     private static final String KEY_TX_WATCHDOG_MINUTES = "tx_watchdog_minutes";
     private static final String KEY_DECODE_AFTER_EME_DELAY = "decode_after_eme_delay";
+    private static final String KEY_RF_POWER_PERCENT = "rf_power_percent";
+    private static final String KEY_REMEMBER_POWER_TRANSMIT = "remember_power_transmit";
+    private static final String KEY_REMEMBER_POWER_TUNE = "remember_power_tune";
+    private static final String KEY_TX_POWER_BY_BAND_PREFIX = "tx_power_band_";
+    private static final String KEY_TUNE_POWER_BY_BAND_PREFIX = "tune_power_band_";
+    static final int DEFAULT_RF_POWER_PERCENT = 100;
 
     /** {@link #rigProtocol}'s persisted values: matches no rig configured / {@code RigManager.ProtocolType} ordinals. */
     static final int RIG_PROTOCOL_NONE = -1;
@@ -452,6 +458,51 @@ final class StationSettings {
 
     static void setHamlibModelId(Context context, int modelId) {
         prefs(context).edit().putInt(KEY_HAMLIB_MODEL_ID, modelId).apply();
+    }
+
+    /** The main screen's RF Pwr slider's last position, 0-100% -- Hamlib-only (see {@link com.wsjtz.android.rig.RigProtocol#setPowerPercent}). */
+    static int rfPowerPercent(Context context) {
+        return prefs(context).getInt(KEY_RF_POWER_PERCENT, DEFAULT_RF_POWER_PERCENT);
+    }
+
+    static void setRfPowerPercent(Context context, int percent) {
+        prefs(context).edit().putInt(KEY_RF_POWER_PERCENT, percent).apply();
+    }
+
+    /** Settings > Audio > "Remember power settings by band": Transmit -- real app default: unchecked. */
+    static boolean rememberPowerTransmit(Context context) {
+        return prefs(context).getBoolean(KEY_REMEMBER_POWER_TRANSMIT, false);
+    }
+
+    static void setRememberPowerTransmit(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_REMEMBER_POWER_TRANSMIT, value).apply();
+    }
+
+    /** Settings > Audio > "Remember power settings by band": Tune -- real app default: unchecked. */
+    static boolean rememberPowerTune(Context context) {
+        return prefs(context).getBoolean(KEY_REMEMBER_POWER_TUNE, false);
+    }
+
+    static void setRememberPowerTune(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_REMEMBER_POWER_TUNE, value).apply();
+    }
+
+    /** -1 if this band has no remembered Transmit power yet. */
+    static int txPowerForBand(Context context, String bandName) {
+        return prefs(context).getInt(KEY_TX_POWER_BY_BAND_PREFIX + bandName, -1);
+    }
+
+    static void setTxPowerForBand(Context context, String bandName, int percent) {
+        prefs(context).edit().putInt(KEY_TX_POWER_BY_BAND_PREFIX + bandName, percent).apply();
+    }
+
+    /** -1 if this band has no remembered Tune power yet. */
+    static int tunePowerForBand(Context context, String bandName) {
+        return prefs(context).getInt(KEY_TUNE_POWER_BY_BAND_PREFIX + bandName, -1);
+    }
+
+    static void setTunePowerForBand(Context context, String bandName, int percent) {
+        prefs(context).edit().putInt(KEY_TUNE_POWER_BY_BAND_PREFIX + bandName, percent).apply();
     }
 
     /** Real app default: false (Configuration::quick_call_, "QuickCall" setting) -- double-clicking a call also arms Tx. */

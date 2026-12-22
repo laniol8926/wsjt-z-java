@@ -250,6 +250,38 @@ public final class RigManager {
         });
     }
 
+    /** RF output power, 0-100% -- Hamlib-only (see {@link RigProtocol#setPowerPercent}); a no-op from the caller's perspective when no rig is connected. */
+    public void setPowerPercentAsync(int percent, ResultCallback<Void> callback) {
+        RigProtocol current = protocol;
+        if (current == null) {
+            callback.onError("Not connected");
+            return;
+        }
+        ioExecutor.execute(() -> {
+            try {
+                current.setPowerPercent(percent);
+                postResult(callback, null);
+            } catch (IOException e) {
+                postError(callback, "Set power failed: " + e.getMessage());
+            }
+        });
+    }
+
+    public void getPowerPercentAsync(ResultCallback<Integer> callback) {
+        RigProtocol current = protocol;
+        if (current == null) {
+            callback.onError("Not connected");
+            return;
+        }
+        ioExecutor.execute(() -> {
+            try {
+                postResult(callback, current.getPowerPercent());
+            } catch (IOException e) {
+                postError(callback, "Read power failed: " + e.getMessage());
+            }
+        });
+    }
+
     /**
      * Keys PTT on, holds briefly, keys it back off -- CAT-verification only
      * (no Tx audio synthesizer exists yet to modulate the resulting

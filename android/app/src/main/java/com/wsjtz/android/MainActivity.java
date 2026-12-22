@@ -102,6 +102,9 @@ public final class MainActivity extends AppCompatActivity {
     private Spinner bandSpinner;
     private TextView bandDialFreqText;
     private Band currentBand; // null until the user picks one -- no band tagged in ADIF until then, same as the real app's "OOB" state
+    private SeekBar rfPowerSlider;
+    private TextView rfPowerText;
+    private boolean suppressRfPowerCallback; // set while programmatically moving the slider (Band change, Tune start/stop restores), so that doesn't re-trigger the user-drag listener and store a redundant/wrong per-band value
 
     // Grouped for View > Mini (on_cbMini_toggled in the real mainwindow.cpp).
     private View pwrRow;
@@ -259,12 +262,22 @@ public final class MainActivity extends AppCompatActivity {
                 if (!btnEnableTx.isChecked()) {
                     btnEnableTx.setChecked(true); // Tune arms Tx itself, same as the real app -- no separate "enable first" step
                 }
+                // Settings/Audio's "Remember power settings by band": Tune -- apply
+                // the band's remembered Tune power (typically lower, to protect the
+                // antenna tuner/finals) before keying, same as the real app.
+                if (rfPowerSlider != null && currentBand != null && StationSettings.rememberPowerTune(this)) {
+                    int remembered = StationSettings.tunePowerForBand(this, currentBand.name());
+                    if (remembered >= 0) {
+                        setRfPowerPercentSilently(remembered);
+                    }
+                }
                 statusBarText.setText("Tuning: " + currentRxFrequencyHz + " Hz");
                 txEngine.startTune(currentRxFrequencyHz, StationSettings.txWatchdogMinutes(this), new TxEngine.TuneListener() {
                     @Override
                     public void onTuneFinished(boolean watchdogTriggered) {
                         statusBarText.setText(engine.isRunning() ? "Rx -- monitoring " + currentMode : "Idle");
                         btnTune.setChecked(false);
+                        restoreTransmitPowerAfterTune();
                         if (watchdogTriggered) {
                             Toast.makeText(MainActivity.this, "Tx watchdog: Tune stopped after " + StationSettings.txWatchdogMinutes(MainActivity.this) + " min", Toast.LENGTH_LONG).show();
                         }
@@ -274,11 +287,13 @@ public final class MainActivity extends AppCompatActivity {
                     public void onTuneError(String reason) {
                         statusBarText.setText(engine.isRunning() ? "Rx -- monitoring " + currentMode : "Idle");
                         btnTune.setChecked(false);
+                        restoreTransmitPowerAfterTune();
                         Toast.makeText(MainActivity.this, "Tune failed: " + reason, Toast.LENGTH_LONG).show();
                     }
                 });
             } else if (txEngine.isTransmitting()) {
                 txEngine.abort();
+                restoreTransmitPowerAfterTune();
             }
         });
 
@@ -325,7 +340,102 @@ public final class MainActivity extends AppCompatActivity {
         setUpMenusAndMiniCheckboxes();
         setUpWaterfall();
         setUpBandSpinner();
+        setUpRfPowerSlider();
         applySwlMode(StationSettings.swlMode(this));
+    }
+
+    /**
+     * RF Pwr (no direct real-app equivalent -- WSJT-X itself has no Tx-power
+     * UI; this is the manual control Settings/Audio's "Remember power
+     * settings by band" needs something to actually remember). Hamlib-only:
+     * {@link RigManager#setPowerPercentAsync}, {@code RIG_LEVEL_RFPOWER} --
+     * the hand-rolled Yaesu/Kenwood CAT dialects have no power-level command
+     * at all, so dragging this without a Hamlib rig connected just surfaces
+     * an error Toast, same "can't, and says so" treatment as other
+     * rig-dependent controls.
+     */
+    private void setUpRfPowerSlider() {
+        rfPowerSlider = findViewById(R.id.rfPowerSlider);
+        rfPowerText = findViewById(R.id.rfPowerText);
+
+        int stored = StationSettings.rfPowerPercent(this);
+        suppressRfPowerCallback = true;
+        rfPowerSlider.setProgress(stored);
+        suppressRfPowerCallback = false;
+        rfPowerText.setText(stored + "%");
+
+        rfPowerSlider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                rfPowerText.setText(progress + "%");
+                if (!fromUser || suppressRfPowerCallback) {
+                    return;
+                }
+                applyRfPowerPercent(progress, true);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        });
+    }
+
+    /**
+     * Sends a power level to the rig (no-op Toast if none connected/Hamlib
+     * doesn't support it for this backend), persists it as the slider's own
+     * last position, and -- Settings/Audio's "Remember power settings by
+     * band" -- remembers it per-band for whichever of Transmit/Tune is
+     * currently in effect (Tune while {@code btnTune} is checked, Transmit
+     * otherwise), same split the real app's own two separate checkboxes
+     * imply.
+     */
+    private void applyRfPowerPercent(int percent, boolean rememberByBand) {
+        StationSettings.setRfPowerPercent(this, percent);
+        if (rigManager.isConnected()) {
+            rigManager.setPowerPercentAsync(percent, new RigManager.ResultCallback<Void>() {
+                @Override
+                public void onResult(Void value) {
+                }
+
+                @Override
+                public void onError(String message) {
+                    Toast.makeText(MainActivity.this, "RF power change failed: " + message, Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+        if (rememberByBand && currentBand != null) {
+            if (btnTune.isChecked()) {
+                if (StationSettings.rememberPowerTune(this)) {
+                    StationSettings.setTunePowerForBand(this, currentBand.name(), percent);
+                }
+            } else if (StationSettings.rememberPowerTransmit(this)) {
+                StationSettings.setTxPowerForBand(this, currentBand.name(), percent);
+            }
+        }
+    }
+
+    /** Programmatically moves the slider (Band change / Tune start-stop restores) without re-triggering {@link #applyRfPowerPercent}'s own per-band bookkeeping -- the caller already knows which band/mode this value belongs to. */
+    private void setRfPowerPercentSilently(int percent) {
+        suppressRfPowerCallback = true;
+        rfPowerSlider.setProgress(percent);
+        suppressRfPowerCallback = false;
+        rfPowerText.setText(percent + "%");
+        applyRfPowerPercent(percent, false);
+    }
+
+    /** Hands Tx power back to the band's remembered Transmit level (or just leaves the Tune level in place if nothing's remembered/enabled) once Tune stops, same "give the knob back" behavior the real app's own two separate Transmit/Tune memories imply. */
+    private void restoreTransmitPowerAfterTune() {
+        if (rfPowerSlider == null || currentBand == null || !StationSettings.rememberPowerTransmit(this)) {
+            return;
+        }
+        int remembered = StationSettings.txPowerForBand(this, currentBand.name());
+        if (remembered >= 0) {
+            setRfPowerPercentSilently(remembered);
+        }
     }
 
     /**
@@ -389,6 +499,13 @@ public final class MainActivity extends AppCompatActivity {
                 bandActivityText.setText("");
                 rxFrequencyText.setText("");
                 waterfallView.clear();
+
+                if (rfPowerSlider != null && StationSettings.rememberPowerTransmit(MainActivity.this)) {
+                    int remembered = StationSettings.txPowerForBand(MainActivity.this, currentBand.name());
+                    if (remembered >= 0) {
+                        setRfPowerPercentSilently(remembered);
+                    }
+                }
             }
 
             @Override

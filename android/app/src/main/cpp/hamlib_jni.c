@@ -210,3 +210,39 @@ Java_com_wsjtz_android_rig_HamlibNative_nativeGetMode(JNIEnv *env, jclass clazz,
     }
     return (*env)->NewStringUTF(env, rig_strrmode(mode));
 }
+
+// RIG_LEVEL_RFPOWER is normalized 0.0-1.0 by Hamlib's own convention (not
+// watts -- the actual watts-per-1.0 varies by rig and isn't exposed
+// uniformly), so the Java side works in 0-100 (%) and this just divides by
+// 100 at the boundary.
+JNIEXPORT jint JNICALL
+Java_com_wsjtz_android_rig_HamlibNative_nativeSetPowerPercent(JNIEnv *env, jclass clazz, jlong handle, jint percent)
+{
+    RIG *rig = (RIG *) (intptr_t) handle;
+    if (!rig)
+    {
+        return -1;
+    }
+    value_t val;
+    val.f = (float) percent / 100.0f;
+    return rig_set_level(rig, RIG_VFO_CURR, RIG_LEVEL_RFPOWER, val);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_wsjtz_android_rig_HamlibNative_nativeGetPowerPercent(JNIEnv *env, jclass clazz, jlong handle)
+{
+    RIG *rig = (RIG *) (intptr_t) handle;
+    if (!rig)
+    {
+        return -1;
+    }
+    value_t val;
+    if (rig_get_level(rig, RIG_VFO_CURR, RIG_LEVEL_RFPOWER, &val) != RIG_OK)
+    {
+        return -1;
+    }
+    int percent = (int) (val.f * 100.0f + 0.5f);
+    if (percent < 0) percent = 0;
+    if (percent > 100) percent = 100;
+    return percent;
+}

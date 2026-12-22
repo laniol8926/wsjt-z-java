@@ -518,8 +518,15 @@ public final class SettingsActivity extends AppCompatActivity {
         addDisabledRow(page, "Location: not applicable (no satellite/az-el tracking in this port)");
 
         addHeader(page, "Remember power settings by band");
-        addDisabledCheckbox(page, "Transmit");
-        addDisabledCheckbox(page, "Tune");
+        addNote(page, "Real, Hamlib-only (see the main screen's RF Pwr slider, next to Band) -- the two "
+                + "hand-rolled CAT dialects have no power-level command at all. Transmit remembers the "
+                + "power last used on each band for normal operation; Tune remembers a separate "
+                + "(typically lower) power for Tune, restored automatically before Tune keys and handed "
+                + "back to the Transmit power once Tune stops.");
+        addCheckbox(page, "Transmit", StationSettings.rememberPowerTransmit(this),
+                checked -> StationSettings.setRememberPowerTransmit(this, checked));
+        addCheckbox(page, "Tune", StationSettings.rememberPowerTune(this),
+                checked -> StationSettings.setRememberPowerTune(this, checked));
     }
 
     private void populateAudioDevices() {
