@@ -2400,6 +2400,91 @@ job). Verified live against the real mcHF: Tune at 58%, then again
 after dragging the slider down to 23%, then restored to ~55% -- all
 three kept/unkeyed cleanly with no `AudioTrack` errors in `adb logcat`.
 
+### Phase 19 continued -- CQ Only, tap-to-reset Tx watchdog, rig auto-reconnect, Menus/Filtering cleanup
+
+Four separate requests addressed together:
+
+**CQ Only**: the bottom row's `btnCqOnly` ToggleButton was present but
+`android:enabled="false"` and never wired. Real semantics confirmed from
+the real app's own source (`widgets/displaytext.cpp`'s
+`displayDecodedText`: `if (bCQonly && !CQcall && !for_us) return;`) --
+hides every Band Activity line that's neither a CQ-type call (`" CQ "`/
+`" CQDX "`/`" QRZ "`, plus bare 73/RR73 if the Colors tab's "include 73"
+option is also on) nor addressed to our own callsign; the real app only
+ever applies this to its Band Activity browser, never the Rx Frequency
+one. Enabled the button and reused this port's own already-existing
+`isCqMessage`/`isForUs` helpers (originally written for CQ/My-Call
+highlighting) for the actual filtering, via a new `cqOnly` parameter on
+`MainActivity.renderDecodeList`, applied only from `renderBandActivity`.
+Not persisted across restarts, matching the real app's own `cbCQonly`
+(`on_cbCQonly_toggled`'s checked state is never saved to `QSettings`
+either).
+
+**Tap anywhere to reset the Tx watchdog**: Tune has no fixed duration
+(runs until aborted or its own watchdog minute-ceiling fires), so a
+long, legitimate antenna-tuning session could get force-unkeyed out
+from under the user even while they were actively there. `TxEngine`
+now tracks whichever force-stop `Runnable`/delay is currently armed
+(`activeWatchdogForceStop`/`activeWatchdogDelayMs`, set only from
+`runTune`, deliberately not `runTx` -- a message Tx's own watchdog is
+already just its own short expected duration as a sanity ceiling, and
+letting incidental taps extend that would undermine exactly the
+"stuck Tx" failure class that ceiling exists to catch) and a new
+`resetWatchdog()` postpones both this engine's own main-thread
+force-stop and the rig's independent hard failsafe
+(`RigManager.armExternalPttWatchdog`) back out to their full delay from
+right now. `MainActivity` overrides `dispatchTouchEvent` to call this
+on every `ACTION_DOWN` anywhere on screen, before any child view
+handles it -- no special "I'm still here" button to find. Also fixed a
+latent bug this surfaced: `RigManager.armPttWatchdogDelay` never
+cancelled a previously-pending watchdog callback before scheduling a
+new one, so a reset would have stacked a second force-stop alongside
+the first instead of replacing it; now disarms first. Verified live:
+started Tune, tapped elsewhere on screen mid-Tune, stopped it -- clean
+key/unkey, no crash, confirming the reset path doesn't misbehave even
+though this device's watchdog minutes are long enough that actually
+waiting out the original vs. reset deadline wasn't practical to observe
+directly in this session.
+
+**Rig auto-reconnect on launch**: previously, every fresh process start
+(force-stop, device reboot, app genuinely cold) required going back
+into Settings > Radio and tapping Connect by hand -- `RigConnectionHolder`
+only ever kept a connection alive *within* a process, never across one.
+Added `StationSettings.rigProtocolType`/`serialConfig` (moved out of
+`SettingsActivity`, which had this exact logic inline already, to share
+it) and `lastUsbVendorId`/`lastUsbProductId`/`setLastUsbDevice` (the
+exact device last successfully connected to -- `UsbDevice` has no stable
+identity across replug/reboot beyond vendor/product ID). On every
+`MainActivity.onCreate`, `autoReconnectRigIfNeeded()` skips entirely if
+already connected (an Activity recreation within the same process, not
+a cold start) or if no rig protocol is configured yet, otherwise prefers
+the remembered device if it's present, falling back to "the only USB
+serial device plugged in" when nothing's remembered yet or it's not the
+one present -- silent on failure/no match, identical to a cold start
+with no rig at all (Settings > Radio still surfaces the real error if
+the user goes looking). Verified live: force-stopped and relaunched the
+app with the mcHF still plugged in -- `adb logcat` showed live Hamlib
+serial I/O immediately on launch, with no Settings visit in between.
+
+**Menus checkbox removed, Filtering checkbox relocated**: `cbMenus`
+toggled the toolbar's own visibility, but this port's only "menu" is
+that same toolbar's 3-dot overflow (Settings etc.) -- a Menus checkbox
+could only ever hide its own way back, a self-defeating control the
+real app doesn't actually have an equivalent trap for (its own Menus
+toggle hides a real, separate menu bar). Removed `cbMenus` and
+`StationSettings.showMenus`/`setShowMenus` entirely; the toolbar is now
+just always shown. Separately, real-app source research
+(`widgets/mainwindow.ui`) found that `cb_filtering` -- the master
+on/off toggle for the New/WorkedB4/CQ/DX/My-Call highlight colors --
+actually lives in the real app's own bottom control row (next to a
+"Reset WD"/"Band Now" pair this port doesn't have), not inside the
+Filtering tab's own content area the way this port had it. That tab
+page is really a separate, not-yet-built set of New/New-on-band/
+Continents/LOTW-Only criteria checkboxes. Moved `cbFiltering` into the
+bottom row (replacing the just-removed Menus checkbox's old slot) and
+left the Filtering tab page as an empty `not_yet_implemented`
+placeholder, matching the Fox/Hound tab's own existing style.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against

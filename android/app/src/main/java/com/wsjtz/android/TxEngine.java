@@ -58,6 +58,8 @@ final class TxEngine {
     private volatile AudioDeviceInfo preferredOutputDevice;
     private volatile int outputChannel = StationSettings.AUDIO_OUTPUT_CHANNEL_MONO;
     private volatile int powerPercent = 100;
+    private volatile Runnable activeWatchdogForceStop;
+    private volatile long activeWatchdogDelayMs;
 
     TxEngine(RigManager rigManager) {
         this.rigManager = rigManager;
@@ -98,6 +100,31 @@ final class TxEngine {
      * drive unchanged), a real fix everywhere else. */
     void setPowerPercent(int percent) {
         this.powerPercent = Math.max(0, Math.min(100, percent));
+    }
+
+    /**
+     * Postpones Tune's open-ended keyed-window watchdog back out to its full delay from right
+     * now, in both this engine's own main-thread force-stop and the rig's independent hard
+     * failsafe ({@link RigManager#armExternalPttWatchdog}) -- called from any screen tap while
+     * transmitting (see MainActivity's dispatchTouchEvent) as evidence the user is actually there
+     * watching, the same reasoning a VOX/manual Tune session relies on a human to babysit it in
+     * the first place. Deliberately only wired up from {@link #runTune}, not {@link #runTx}: a
+     * message Tx is already self-limiting (its watchdog ceiling is its own short expected
+     * duration, see runTx's own comment) -- letting incidental taps extend that is exactly the
+     * "stuck Tx stays keyed longer than it should" failure class the ceiling exists to catch, not
+     * something to paper over. A no-op when nothing is currently keyed, or during a message Tx.
+     */
+    void resetWatchdog() {
+        Runnable forceStop = activeWatchdogForceStop;
+        long delayMs = activeWatchdogDelayMs;
+        if (forceStop == null) {
+            return;
+        }
+        mainHandler.removeCallbacks(forceStop);
+        mainHandler.postDelayed(forceStop, delayMs);
+        if (rigManager != null) {
+            rigManager.armExternalPttWatchdog(delayMs + 2_000);
+        }
     }
 
     /** Immediately stops any in-progress Tx: unkeys PTT, stops audio. Safe to call when not transmitting. */
@@ -202,6 +229,8 @@ final class TxEngine {
         if (rigManager != null) {
             rigManager.armExternalPttWatchdog(watchdogMs + 2_000);
         }
+        activeWatchdogForceStop = forceStop;
+        activeWatchdogDelayMs = watchdogMs;
 
         try {
             if (rigManager != null) {
@@ -220,6 +249,7 @@ final class TxEngine {
             }
             playToneLoopUntilAborted(f0Hz);
         } finally {
+            activeWatchdogForceStop = null;
             mainHandler.removeCallbacks(forceStop);
             if (rigManager != null) {
                 rigManager.disarmExternalPttWatchdog();

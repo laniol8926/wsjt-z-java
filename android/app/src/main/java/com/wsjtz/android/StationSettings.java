@@ -5,6 +5,8 @@ import android.content.SharedPreferences;
 
 import androidx.appcompat.app.AppCompatDelegate;
 
+import com.wsjtz.android.rig.RigManager;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -32,7 +34,6 @@ final class StationSettings {
     private static final String KEY_DECODED_TEXT_SIZE_SP = "decoded_text_size_sp";
     private static final String KEY_FREE_TEXT_MACROS = "free_text_macros";
     private static final String KEY_IGNORE_LIST = "ignore_list";
-    private static final String KEY_SHOW_MENUS = "show_menus";
     private static final String KEY_SWL_MODE = "swl_mode";
     private static final String KEY_DARK_MODE = "dark_mode";
     private static final String KEY_HIGHLIGHT_NEW_CALL = "highlight_new_call";
@@ -69,6 +70,8 @@ final class StationSettings {
     private static final String KEY_LAST_MONITORED_FREQUENCY_HZ = "last_monitored_frequency_hz";
     private static final String KEY_LAST_BAND = "last_band";
     private static final String KEY_HAMLIB_MODEL_ID = "hamlib_model_id";
+    private static final String KEY_LAST_USB_VENDOR_ID = "last_usb_vendor_id";
+    private static final String KEY_LAST_USB_PRODUCT_ID = "last_usb_product_id";
     private static final String KEY_QUICK_CALL = "quick_call";
     private static final String KEY_DISABLE_TX_ON_73 = "disable_tx_on_73";
     private static final String KEY_FORCE_CALL_1ST = "force_call_1st";
@@ -285,15 +288,6 @@ final class StationSettings {
         if (elapsedMinutes >= minutes && !ignoreList(context).isEmpty()) {
             setIgnoreList(context, Collections.emptyList());
         }
-    }
-
-    /** View menu's "Menus" toggle -- matches the real app's own persisted default (checked). */
-    static boolean showMenus(Context context) {
-        return prefs(context).getBoolean(KEY_SHOW_MENUS, true);
-    }
-
-    static void setShowMenus(Context context, boolean value) {
-        prefs(context).edit().putBoolean(KEY_SHOW_MENUS, value).apply();
     }
 
     /** View menu's "SWL Mode" toggle -- hides Tx-related controls (this port is Rx-only anyway). */
@@ -578,6 +572,79 @@ final class StationSettings {
 
     static void setRigProtocol(Context context, int protocol) {
         prefs(context).edit().putInt(KEY_RIG_PROTOCOL, protocol).apply();
+    }
+
+    /** Null means no rig configured yet (RIG_PROTOCOL_NONE), or Hamlib picked with no specific
+     * rig model chosen from the Rig list -- same validity check SettingsActivity's own Connect
+     * button makes, shared here so MainActivity's auto-reconnect (see {@link #lastUsbVendorId})
+     * doesn't have to duplicate it. */
+    static RigManager.ProtocolType rigProtocolType(Context context) {
+        int stored = rigProtocol(context);
+        if (stored == RIG_PROTOCOL_NONE) {
+            return null;
+        }
+        if (stored == RIG_PROTOCOL_HAMLIB) {
+            return hamlibModelId(context) < 0 ? null : RigManager.ProtocolType.HAMLIB;
+        }
+        return stored == RIG_PROTOCOL_YAESU_FT817 ? RigManager.ProtocolType.YAESU_FT817 : RigManager.ProtocolType.KENWOOD;
+    }
+
+    static RigManager.SerialConfig serialConfig(Context context) {
+        return new RigManager.SerialConfig(
+                rigBaudRate(context),
+                rigDataBits(context),
+                rigStopBits(context),
+                handshakeFor(rigHandshake(context)),
+                forceLineFor(rigForceDtr(context)),
+                forceLineFor(rigForceRts(context)),
+                pttMethodFor(rigPttMethod(context)));
+    }
+
+    private static RigManager.Handshake handshakeFor(int stored) {
+        if (stored == RIG_HANDSHAKE_XONXOFF) {
+            return RigManager.Handshake.XONXOFF;
+        } else if (stored == RIG_HANDSHAKE_HARDWARE) {
+            return RigManager.Handshake.HARDWARE;
+        }
+        return RigManager.Handshake.NONE;
+    }
+
+    private static RigManager.ForceLine forceLineFor(int stored) {
+        if (stored == RIG_FORCE_LINE_HIGH) {
+            return RigManager.ForceLine.HIGH;
+        } else if (stored == RIG_FORCE_LINE_LOW) {
+            return RigManager.ForceLine.LOW;
+        }
+        return RigManager.ForceLine.DEFAULT;
+    }
+
+    private static RigManager.PttMethod pttMethodFor(int stored) {
+        if (stored == RIG_PTT_METHOD_VOX) {
+            return RigManager.PttMethod.VOX;
+        } else if (stored == RIG_PTT_METHOD_DTR) {
+            return RigManager.PttMethod.DTR;
+        } else if (stored == RIG_PTT_METHOD_RTS) {
+            return RigManager.PttMethod.RTS;
+        }
+        return RigManager.PttMethod.CAT;
+    }
+
+    /** The USB device last successfully connected to (vendor/product ID only -- a device ID isn't
+     * stable across replug/reboot) -- MainActivity's auto-reconnect prefers this exact device over
+     * guessing when more than one USB serial device happens to be present. -1 means none yet. */
+    static int lastUsbVendorId(Context context) {
+        return prefs(context).getInt(KEY_LAST_USB_VENDOR_ID, -1);
+    }
+
+    static int lastUsbProductId(Context context) {
+        return prefs(context).getInt(KEY_LAST_USB_PRODUCT_ID, -1);
+    }
+
+    static void setLastUsbDevice(Context context, int vendorId, int productId) {
+        prefs(context).edit()
+                .putInt(KEY_LAST_USB_VENDOR_ID, vendorId)
+                .putInt(KEY_LAST_USB_PRODUCT_ID, productId)
+                .apply();
     }
 
     static int rigBaudRate(Context context) {

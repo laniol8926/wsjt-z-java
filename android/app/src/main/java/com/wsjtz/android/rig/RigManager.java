@@ -470,6 +470,7 @@ public final class RigManager {
         if (protocol == null) {
             return;
         }
+        disarmPttWatchdog(); // a reset re-arm (see TxEngine.resetWatchdog) must replace the pending callback, not stack a second one alongside it
         pttWatchdog = () -> ioExecutor.execute(() -> {
             try {
                 applyPtt(false); // whatever the PTT method -- a stuck DTR/RTS key-down is the same failure class this guards against

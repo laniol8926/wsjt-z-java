@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Typeface;
+import android.hardware.usb.UsbDevice;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
 import android.os.Bundle;
@@ -115,6 +116,7 @@ public final class MainActivity extends AppCompatActivity {
     private Button btnHaltTx;
     private ToggleButton btnTune;
     private ToggleButton btnPounce;
+    private ToggleButton btnCqOnly;
     private EditText dxCallEditText;
 
     private SlotCaptureEngine engine;
@@ -161,7 +163,61 @@ public final class MainActivity extends AppCompatActivity {
         engine = new SlotCaptureEngine(this::onDecode, currentMode);
         rigManager = RigConnectionHolder.get(this);
         txEngine = new TxEngine(rigManager);
+        autoReconnectRigIfNeeded();
         bindViews();
+    }
+
+    /**
+     * Reconnects to the configured rig on a fresh process start without making the user go back
+     * into Settings > Radio and tap Connect by hand every time -- RigConnectionHolder already
+     * keeps a live connection across an Activity recreation within the same process, so this only
+     * ever has anything to do right after a genuinely cold start (process death, device reboot,
+     * app force-stopped). Prefers the exact USB device last successfully connected to
+     * (StationSettings.setLastUsbDevice, set from here and from SettingsActivity's own Connect
+     * button); falls back to "the only USB serial device present" when nothing's remembered yet or
+     * it's no longer plugged in, same as a first-time setup would require picking by hand if more
+     * than one candidate were present. Silent on failure/no match -- identical to a cold start with
+     * no rig connected at all; Settings > Radio still shows and surfaces the real error if the user
+     * goes looking.
+     */
+    private void autoReconnectRigIfNeeded() {
+        if (rigManager.isConnected()) {
+            return;
+        }
+        RigManager.ProtocolType protocolType = StationSettings.rigProtocolType(this);
+        if (protocolType == null) {
+            return;
+        }
+        List<RigManager.DeviceInfo> devices = rigManager.listAvailableDevices();
+        if (devices.isEmpty()) {
+            return;
+        }
+        int lastVendorId = StationSettings.lastUsbVendorId(this);
+        int lastProductId = StationSettings.lastUsbProductId(this);
+        UsbDevice target = null;
+        for (RigManager.DeviceInfo info : devices) {
+            if (info.device.getVendorId() == lastVendorId && info.device.getProductId() == lastProductId) {
+                target = info.device;
+                break;
+            }
+        }
+        if (target == null && devices.size() == 1) {
+            target = devices.get(0).device;
+        }
+        if (target == null) {
+            return;
+        }
+        UsbDevice device = target;
+        rigManager.connect(device, protocolType, StationSettings.serialConfig(this), StationSettings.hamlibModelId(this), new RigManager.ResultCallback<Void>() {
+            @Override
+            public void onResult(Void value) {
+                StationSettings.setLastUsbDevice(MainActivity.this, device.getVendorId(), device.getProductId());
+            }
+
+            @Override
+            public void onError(String message) {
+            }
+        });
     }
 
     /**
@@ -184,6 +240,22 @@ public final class MainActivity extends AppCompatActivity {
         renderBandActivity();
     }
 
+    /**
+     * Sees every touch on the Activity before any child view does, regardless of which widget
+     * ends up handling it -- postpones Tune's open-ended watchdog (see
+     * {@link TxEngine#resetWatchdog}) on any tap anywhere on screen, since that's direct evidence
+     * the user is actually there watching, not away with the rig stuck keyed. Deliberately global
+     * rather than attached to one specific view: the user shouldn't have to tap some particular
+     * "I'm still here" button to get credit for being present.
+     */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (ev.getAction() == MotionEvent.ACTION_DOWN) {
+            txEngine.resetWatchdog();
+        }
+        return super.dispatchTouchEvent(ev);
+    }
+
     /** Builds/rebinds every view in activity_main.xml -- called once from onCreate, and again from onConfigurationChanged to pick up a rotation's resource-qualified layout (see that method's note). */
     private void bindViews() {
         setContentView(R.layout.activity_main);
@@ -203,6 +275,10 @@ public final class MainActivity extends AppCompatActivity {
         btnHaltTx = findViewById(R.id.btnHaltTx);
         btnTune = findViewById(R.id.btnTune);
         btnPounce = findViewById(R.id.btnPounce);
+        btnCqOnly = findViewById(R.id.btnCqOnly);
+        // Real app (on_cbCQonly_toggled): not persisted across restarts, so it always starts
+        // unchecked here too -- a per-session filter, not a sticky preference.
+        btnCqOnly.setOnCheckedChangeListener((button, checked) -> renderBandActivity());
         dxCallEditText = findViewById(R.id.dxCallEditText);
 
         dxCallEditText.setText(StationSettings.dxCall(this));
@@ -652,21 +728,29 @@ public final class MainActivity extends AppCompatActivity {
         WaterfallData.get().setTxFreqHz(currentRxFrequencyHz);
     }
 
-    /** View > Menus and View > Mini also live here as always-reachable bottom checkboxes, mirroring cbMenus/cbMini in the real mainwindow.ui -- toggling Menus can hide the toolbar these live under the overflow of. */
+    /**
+     * View > Mini lives here as an always-reachable bottom checkbox, mirroring cbMini in the real
+     * mainwindow.ui. The real app's separate View > Menus checkbox (cbMenus, hiding/showing its
+     * own menu bar) doesn't have a counterpart here -- this port's only "menu" is the toolbar's
+     * own 3-dot overflow (Settings etc.), which lives in the very toolbar a Menus checkbox would
+     * hide, so a Menus toggle here could only ever hide its own way back; removed rather than kept
+     * as a confusing, self-defeating control. The toolbar (and its overflow) is just always shown.
+     */
     private void setUpMenusAndMiniCheckboxes() {
-        CheckBox cbMenus = findViewById(R.id.cbMenus);
         CheckBox cbMini = findViewById(R.id.cbMini);
-
-        boolean showMenus = StationSettings.showMenus(this);
-        cbMenus.setChecked(showMenus);
-        toolbar.setVisibility(showMenus ? View.VISIBLE : View.GONE);
-        cbMenus.setOnCheckedChangeListener((button, checked) -> {
-            StationSettings.setShowMenus(this, checked);
-            toolbar.setVisibility(checked ? View.VISIBLE : View.GONE);
-        });
 
         // Mini isn't persisted in the real app either -- it always starts unchecked.
         cbMini.setOnCheckedChangeListener((button, checked) -> applyMiniMode(checked));
+
+        // Real app: cb_filtering (master on/off for the New/WorkedB4/CQ/DX/My-Call highlight
+        // colors renderDecodeList applies) lives in this same bottom row, not inside the Filtering
+        // tab -- see activity_main.xml's own note on both widgets.
+        CheckBox cbFiltering = findViewById(R.id.cbFiltering);
+        cbFiltering.setChecked(StationSettings.filteringEnabled(this));
+        cbFiltering.setOnCheckedChangeListener((button, checked) -> {
+            StationSettings.setFilteringEnabled(this, checked);
+            renderBandActivity();
+        });
     }
 
     /** View > Mini: matches on_cbMini_toggled() in the real mainwindow.cpp. */
@@ -971,10 +1055,21 @@ public final class MainActivity extends AppCompatActivity {
 
     /** Rebuilds Band Activity from the full decode list per the General tab's display-format settings. */
     private void renderBandActivity() {
-        renderDecodeList(bandActivityText, bandActivityDecodes);
+        renderDecodeList(bandActivityText, bandActivityDecodes, btnCqOnly.isChecked());
     }
 
     private void renderDecodeList(TextView target, List<SlotDecode> decodes) {
+        renderDecodeList(target, decodes, false);
+    }
+
+    /**
+     * {@code cqOnly}: the bottom row's CQ Only toggle -- real app (displaytext.cpp's
+     * displayDecodedText): {@code if (bCQonly && !CQcall && !for_us) return;}, i.e. hide every
+     * line that's neither a CQ-type call nor addressed to us, applied only to Band Activity (the
+     * real app only ever passes its own cbCQonly state into the Band Activity browser, never the
+     * Rx Frequency one) -- so only {@link #renderBandActivity} passes {@code true} here.
+     */
+    private void renderDecodeList(TextView target, List<SlotDecode> decodes, boolean cqOnly) {
         List<SlotDecode> ordered = new ArrayList<>(decodes);
         if (StationSettings.startNewPeriodAtTop(this)) {
             Collections.reverse(ordered);
@@ -1000,6 +1095,9 @@ public final class MainActivity extends AppCompatActivity {
         SpannableStringBuilder sb = new SpannableStringBuilder();
         String lastHhmmss = null;
         for (SlotDecode d : ordered) {
+            if (cqOnly && !isCqMessage(d.message, highlight73) && !isForUs(d.message, myCall)) {
+                continue;
+            }
             if (blankLineBetweenPeriods && lastHhmmss != null && !lastHhmmss.equals(d.hhmmss)) {
                 sb.append('\n');
             }
@@ -1271,13 +1369,6 @@ public final class MainActivity extends AppCompatActivity {
         View standardPage = findViewById(R.id.qsoStandardPage);
         View otherPage = findViewById(R.id.qsoOtherPage);
         View filteringPage = findViewById(R.id.qsoFilteringPage);
-
-        CheckBox cbFiltering = findViewById(R.id.cbFiltering);
-        cbFiltering.setChecked(StationSettings.filteringEnabled(this));
-        cbFiltering.setOnCheckedChangeListener((button, checked) -> {
-            StationSettings.setFilteringEnabled(this, checked);
-            renderDecodeList(bandActivityText, bandActivityDecodes);
-        });
 
         qsoTabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override

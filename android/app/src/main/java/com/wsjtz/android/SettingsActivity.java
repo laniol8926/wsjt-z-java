@@ -468,28 +468,22 @@ public final class SettingsActivity extends AppCompatActivity {
             Toast.makeText(this, "Pick a USB device first", Toast.LENGTH_SHORT).show();
             return;
         }
-        int protocolSetting = StationSettings.rigProtocol(this);
-        if (protocolSetting == StationSettings.RIG_PROTOCOL_NONE) {
+        if (StationSettings.rigProtocol(this) == StationSettings.RIG_PROTOCOL_NONE) {
             Toast.makeText(this, "Pick a rig protocol first", Toast.LENGTH_SHORT).show();
             return;
         }
-        RigManager.ProtocolType protocolType;
-        if (protocolSetting == StationSettings.RIG_PROTOCOL_YAESU_FT817) {
-            protocolType = RigManager.ProtocolType.YAESU_FT817;
-        } else if (protocolSetting == StationSettings.RIG_PROTOCOL_HAMLIB) {
-            protocolType = RigManager.ProtocolType.HAMLIB;
-        } else {
-            protocolType = RigManager.ProtocolType.KENWOOD;
-        }
-        if (protocolType == RigManager.ProtocolType.HAMLIB && StationSettings.hamlibModelId(this) < 0) {
+        RigManager.ProtocolType protocolType = StationSettings.rigProtocolType(this);
+        if (protocolType == null) {
             Toast.makeText(this, "Pick a Hamlib rig from the Rig list first", Toast.LENGTH_SHORT).show();
             return;
         }
         rigConnectionStatus.setText("Connecting...");
-        rigManager.connect(device, protocolType, currentSerialConfig(), StationSettings.hamlibModelId(this), new RigManager.ResultCallback<Void>() {
+        rigManager.connect(device, protocolType, StationSettings.serialConfig(this), StationSettings.hamlibModelId(this), new RigManager.ResultCallback<Void>() {
             @Override
             public void onResult(Void value) {
                 rigConnectionStatus.setText("Connected");
+                // MainActivity's auto-reconnect on next launch prefers this exact device.
+                StationSettings.setLastUsbDevice(SettingsActivity.this, device.getVendorId(), device.getProductId());
             }
 
             @Override
@@ -498,46 +492,6 @@ public final class SettingsActivity extends AppCompatActivity {
                 Toast.makeText(SettingsActivity.this, message, Toast.LENGTH_LONG).show();
             }
         });
-    }
-
-    private RigManager.SerialConfig currentSerialConfig() {
-        return new RigManager.SerialConfig(
-                StationSettings.rigBaudRate(this),
-                StationSettings.rigDataBits(this),
-                StationSettings.rigStopBits(this),
-                handshakeFor(StationSettings.rigHandshake(this)),
-                forceLineFor(StationSettings.rigForceDtr(this)),
-                forceLineFor(StationSettings.rigForceRts(this)),
-                pttMethodFor(StationSettings.rigPttMethod(this)));
-    }
-
-    private static RigManager.Handshake handshakeFor(int stored) {
-        if (stored == StationSettings.RIG_HANDSHAKE_XONXOFF) {
-            return RigManager.Handshake.XONXOFF;
-        } else if (stored == StationSettings.RIG_HANDSHAKE_HARDWARE) {
-            return RigManager.Handshake.HARDWARE;
-        }
-        return RigManager.Handshake.NONE;
-    }
-
-    private static RigManager.ForceLine forceLineFor(int stored) {
-        if (stored == StationSettings.RIG_FORCE_LINE_HIGH) {
-            return RigManager.ForceLine.HIGH;
-        } else if (stored == StationSettings.RIG_FORCE_LINE_LOW) {
-            return RigManager.ForceLine.LOW;
-        }
-        return RigManager.ForceLine.DEFAULT;
-    }
-
-    private static RigManager.PttMethod pttMethodFor(int stored) {
-        if (stored == StationSettings.RIG_PTT_METHOD_VOX) {
-            return RigManager.PttMethod.VOX;
-        } else if (stored == StationSettings.RIG_PTT_METHOD_DTR) {
-            return RigManager.PttMethod.DTR;
-        } else if (stored == StationSettings.RIG_PTT_METHOD_RTS) {
-            return RigManager.PttMethod.RTS;
-        }
-        return RigManager.PttMethod.CAT;
     }
 
     private void testCat() {

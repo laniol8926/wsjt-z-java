@@ -293,28 +293,29 @@
                 android:text="@string/not_yet_implemented"
                 android:visibility="gone" />
 
-            <LinearLayout
+            <!-- Real app's own Filtering tab content: New/New-on-band (Call/DXCC/Continent/Grid/
+                 CQ zone/ITU zone) and Continents/LOTW Only criteria: the master on/off toggle
+                 itself (cb_filtering) lives in the bottom control row instead, see activity_main's
+                 own note there. Not yet built here. -->
+            <TextView
                 android:id="@+id/qsoFilteringPage"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical"
                 android:padding="8dp"
-                android:visibility="gone">
-                <CheckBox
-                    android:id="@+id/cbFiltering"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Filtering" />
-            </LinearLayout>
+                android:text="@string/not_yet_implemented"
+                android:visibility="gone" />
         </LinearLayout>
     </ScrollView>
 
     <!-- Bottom control row - mirrors the real app's own bottom button row
          (CQ only, Log QSO, Stop, Monitor, Erase, Decode, Enable Tx, Halt Tx,
-         Tune, Pounce, Menus, Mini), placed just above the status bar like
-         the desktop window rather than under the toolbar. Only Monitor/
-         Erase/Menus/Mini are wired up; the rest are present but inert, same
-         "load the real shape, wire a slice" approach used everywhere else. -->
+         Tune, Pounce, Mini), placed just above the status bar like the
+         desktop window rather than under the toolbar. No Menus checkbox here
+         (see MainActivity#setUpMenusAndMiniCheckboxes): this port's only
+         "menu" is the toolbar's own 3-dot overflow, which a Menus toggle
+         would hide along with itself. CQ Only/Monitor/Erase/Mini are wired
+         up; the rest are present but inert, same "load the real shape, wire
+         a slice" approach used everywhere else. -->
     <HorizontalScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -330,8 +331,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:textOn="CQ Only"
-                android:textOff="CQ Only"
-                android:enabled="false" />
+                android:textOff="CQ Only" />
 
             <Button
                 android:id="@+id/btnLogQso"
@@ -395,17 +395,22 @@
                 android:enabled="false" />
 
             <CheckBox
-                android:id="@+id/cbMenus"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="Menus" />
-
-            <CheckBox
                 android:id="@+id/cbMini"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
                 android:text="Mini" />
+
+            <!-- Real app (mainwindow.ui): cb_filtering lives in this same bottom row (next to
+                 Reset WD/Band Now, which this port doesn't have yet), not inside the Filtering
+                 tab's own content area: that tab is a separate page of New/New-on-band/
+                 Continents/LOTW Only criteria this port hasn't built yet (see qsoFilteringPage). -->
+            <CheckBox
+                android:id="@+id/cbFiltering"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="Filtering" />
         </LinearLayout>
     </HorizontalScrollView>
 
