@@ -58,6 +58,7 @@ final class StationSettings {
     private static final String KEY_RIG_FORCE_DTR = "rig_force_dtr";
     private static final String KEY_RIG_FORCE_RTS = "rig_force_rts";
     private static final String KEY_RIG_PTT_METHOD = "rig_ptt_method";
+    private static final String KEY_RIG_MODE_SETTING = "rig_mode_setting";
     private static final String KEY_RIG_POLL_INTERVAL_SECONDS = "rig_poll_interval_seconds";
     private static final String KEY_DX_CALL = "dx_call";
     private static final String KEY_TX_TO_RX_WINDOW = "tx_to_rx_window";
@@ -128,6 +129,13 @@ final class StationSettings {
     static final int RIG_PTT_METHOD_CAT = 1;
     static final int RIG_PTT_METHOD_DTR = 2;
     static final int RIG_PTT_METHOD_RTS = 3;
+
+    /** {@link #rigModeSetting}'s persisted values. NONE (default) means never send a mode-set CAT
+     * command at all -- whatever mode the rig is already in is left alone, same as before this
+     * setting existed. */
+    static final int RIG_MODE_SETTING_NONE = 0;
+    static final int RIG_MODE_SETTING_USB = 1;
+    static final int RIG_MODE_SETTING_DATA_PKT = 2;
 
     private StationSettings() {}
 
@@ -596,6 +604,14 @@ final class StationSettings {
     }
     static void setRigPttMethod(Context context, int method) {
         prefs(context).edit().putInt(KEY_RIG_PTT_METHOD, method).apply();
+    }
+
+    /** One of {@code RIG_MODE_SETTING_*}. */
+    static int rigModeSetting(Context context) {
+        return prefs(context).getInt(KEY_RIG_MODE_SETTING, RIG_MODE_SETTING_NONE);
+    }
+    static void setRigModeSetting(Context context, int mode) {
+        prefs(context).edit().putInt(KEY_RIG_MODE_SETTING, mode).apply();
     }
 
     /** 0 = polling off. */

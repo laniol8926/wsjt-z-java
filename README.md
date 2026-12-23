@@ -2189,7 +2189,98 @@ the real library's own tests exercise) rather than live keying, same
 honesty standard the rest of this phase's writeups use for anything
 not tested against real hardware.
 
-## Verification methodology
+### Phase 19 continued — the Radio tab forgetting its own live connection, and real Mode (CAT mode-set)
+
+Two more items the user raised directly.
+
+**"App doesn't retain the serial port connection for the selected radio"**: the
+connection itself was never actually dropped -- `RigConnectionHolder` (an
+earlier phase) already keeps one `RigManager` alive across leaving Settings.
+The bug was purely cosmetic but looked exactly like a real disconnect:
+`SettingsActivity.buildRadioPage()` hardcoded `rigConnectionStatus.setText("Not
+connected")` at creation regardless of `rigManager.isConnected()`, and
+`refreshUsbDeviceList()` rebuilt the USB device RadioButtons with none of them
+ever marked checked, even for the one actually connected. Fixed by adding
+`RigManager.connectedDevice()` (the `UsbDevice` last successfully opened, set
+in `openAndConnect()`/cleared in `disconnect()`) and having both the status
+text and the device list's checked state reflect real state on every rebuild
+(matched by vendor/product/device ID, since `UsbDevice` doesn't override
+`equals()`). Verified live: reopening Settings > Radio after a cold relaunch
+correctly shows "Not connected" (freshly launched, so genuinely gone); opening
+it again after connecting shows "Connected" with the right device pre-checked.
+
+**Mode (CAT mode-set: None/USB/Data-Pkt)**, requested alongside the serial
+settings from the prior entry. Real per-dialect research, not guesswork:
+Hamlib's own `rigs/yaesu/ft817.c` `ncmd[]` table gave the exact FT-817/857
+5-byte frames (`{0x01,0,0,0,0x07}` = USB, `{0x0c,0,0,0,0x07}` = PKT -- added to
+`YaesuFt817Protocol`); the Kenwood dialect's own MD table (QMX manual, already
+in `KenwoodProtocol`) has no distinct Data/Pkt code at all, so both options
+send the same "MD2" there, documented as such rather than invented; the Hamlib
+path got a new `nativeSetMode`/`rig_parse_mode`+`rig_set_mode` JNI pair, letting
+each real backend's own logic decide what "Data-Pkt" means for that rig.
+Applied via a new `RigManager.setModeAsync()`, called from
+`MainActivity.applyConfiguredRigMode()` right after every successful retune
+(same call sites as the band/rig sync fix earlier in this phase) -- so Mode
+gets reasserted on band change, reconnect, and returning to the main screen,
+not just once at connect time.
+
+**Transmit Audio Source stays disabled, confirmed as a real limitation, not a
+scoping choice**: checked Hamlib's `ft817.c`/`kenwood.c` for any
+`RIG_LEVEL`/`RIG_PARM` covering audio-source routing -- none exists for either
+family (the closest hit, `FT817_ANT_FRONT`/`REAR`, is the RF antenna
+connector, a different physical jack entirely). On real FT-817/857/TS-480-
+family hardware this is a front-panel-only menu setting with no CAT command,
+so there's nothing to wire up here regardless of effort spent.
+
+**A real crash caught during this work, worth recording**: `libhamlib_jni.so`
+is a prebuilt artifact checked into the repo, cross-compiled by hand -- it is
+*not* rebuilt by Gradle from `hamlib_jni.c` on every build (no
+`externalNativeBuild`/CMake wiring exists in `app/build.gradle` at all).
+Adding `nativeSetMode` to `hamlib_jni.c` and `HamlibNative.java` without
+re-running that manual cross-compile produced a build that compiled and
+passed every unit test cleanly, installed fine, and then crashed instantly on
+the real device the moment Mode was actually used:
+`java.lang.UnsatisfiedLinkError: No implementation found for int
+HamlibNative.nativeSetMode(long, String)`. Fixed by re-deriving the
+cross-compile command from this phase's own earlier README entry (host clang
+14 + NDK r30's unzipped `sysroot`/`libclang_rt.builtins-aarch64-android.a`,
+no x86_64 binary ever run) and rebuilding both checked-in copies of the `.so`
+(`app/src/main/cpp/libhamlib_jni.so` and
+`app/src/main/jniLibs/arm64-v8a/libhamlib_jni.so`):
+
+```
+clang --target=aarch64-linux-android24 \
+  --sysroot=<ndk>/toolchains/llvm/prebuilt/linux-x86_64/sysroot \
+  -resource-dir=<ndk>/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/21 \
+  -fPIC -shared -o libhamlib_jni.so hamlib_jni.c \
+  -I hamlib/include hamlib/lib/libhamlib.a \
+  -rtlib=compiler-rt -lm -llog -Wl,--build-id=sha1 -fuse-ld=lld
+llvm-strip libhamlib_jni.so
+```
+
+(`-resource-dir` matters: without it, clang's default `-rtlib=compiler-rt`
+search looks for the *host* clang's own version folder, not the NDK's.) Any
+future change to `hamlib_jni.c` needs this same manual rebuild -- there is no
+Gradle task that will ever catch a forgotten one at build time, only a crash
+on a real device, as happened here.
+
+**Verified live against the real mcHF** (Hamlib's dedicated "M0NKA mcHF QRP"
+backend, `ft847.c`): Mode = USB succeeds cleanly (`hamlib_jni: rig_set_mode
+returning(0)`); Mode = Data-Pkt fails cleanly and visibly (Hamlib's own
+`ft847_set_mode` doesn't implement `PKTUSB` for this backend --
+`rig_set_mode returning(-1) Invalid parameter`, surfaced to the user as a
+Toast rather than silently doing nothing) -- a real, honest backend
+limitation on this specific radio, not a bug in this integration.
+
+**Split Operation is still a disabled stub, now for a found-not-decided
+reason**: reading the real desktop app's own split-frequency path
+(`Configuration::impl::transceiver_tx_frequency`, `m_freqTxNominal` in
+`mainwindow.cpp`) shows Rig/Fake It split exists there for EME Doppler
+correction and manual XIT -- in the ordinary case `m_freqTxNominal ==
+m_freqNominal` (Tx frequency equals Rx frequency), so split moves nothing.
+This port has neither Doppler tracking nor an XIT control, so wiring the CAT
+split commands alone would add a toggle that can never actually do anything
+differently -- raised to the user rather than built silently either way.
 
 Rather than hand-deriving expected values, this port was verified against
 **real golden vectors from the actual compiled Fortran implementation**:

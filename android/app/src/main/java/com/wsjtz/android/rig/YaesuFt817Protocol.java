@@ -21,8 +21,13 @@ import java.io.IOException;
 public final class YaesuFt817Protocol implements RigProtocol {
     private static final byte OP_SET_FREQ = 0x01;
     private static final byte OP_READ_FREQ_MODE = 0x03;
+    private static final byte OP_SET_MODE = 0x07;
     private static final byte OP_PTT_ON = 0x08;
     private static final byte OP_PTT_OFF = (byte) 0x88;
+    // Real FT-817/857 "mode set main" data bytes (confirmed against Hamlib's own ft817.c
+    // ncmd[] table) -- DATA_PKT uses the rig's own "PKT" mode byte, distinct from USB.
+    private static final byte MODE_BYTE_USB = 0x01;
+    private static final byte MODE_BYTE_PKT = 0x0c;
 
     private final RigIo io;
 
@@ -51,6 +56,20 @@ public final class YaesuFt817Protocol implements RigProtocol {
     @Override
     public void setPtt(boolean on) throws IOException {
         io.write(new byte[] {0, 0, 0, 0, on ? OP_PTT_ON : OP_PTT_OFF});
+        io.readExactly(1); // ack; value ignored, same as above
+    }
+
+    @Override
+    public void setMode(String mode) throws IOException {
+        byte modeByte;
+        if ("USB".equals(mode)) {
+            modeByte = MODE_BYTE_USB;
+        } else if ("DATA_PKT".equals(mode)) {
+            modeByte = MODE_BYTE_PKT;
+        } else {
+            throw new IOException("Unsupported mode: " + mode);
+        }
+        io.write(new byte[] {modeByte, 0, 0, 0, OP_SET_MODE});
         io.readExactly(1); // ack; value ignored, same as above
     }
 

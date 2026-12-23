@@ -323,7 +323,7 @@ public final class SettingsActivity extends AppCompatActivity {
 
         addSubHeader(page, "Serial Port");
         rigConnectionStatus = new TextView(this);
-        rigConnectionStatus.setText("Not connected");
+        rigConnectionStatus.setText(rigManager.isConnected() ? "Connected" : "Not connected");
         rigConnectionStatus.setPadding(0, 4, 0, 4);
         page.addView(rigConnectionStatus);
 
@@ -393,10 +393,20 @@ public final class SettingsActivity extends AppCompatActivity {
                 + "time -- a separate PTT-only serial port isn't supported)");
 
         addHeader(page, "Transmit Audio Source");
-        addDisabledRow(page, "Rear/Data / Front/Mic");
+        addDisabledRow(page, "Rear/Data / Front/Mic -- not a real CAT command for any of the three "
+                + "rig families this port supports (confirmed against Hamlib's own ft817.c/kenwood.c "
+                + "backends -- no RIG_LEVEL/RIG_PARM for it either); on real hardware this is a "
+                + "physical front-panel menu setting, not something software can set remotely.");
 
         addHeader(page, "Mode");
-        addDisabledRow(page, "None / USB / Data-Pkt");
+        addNote(page, "Forces the rig's own mode, independent of whatever it's already set to -- None "
+                + "(default) never sends this command at all. Re-sent every time the dial frequency is "
+                + "pushed to the rig (band change, reconnect, returning to this screen), same as the "
+                + "retune itself. On the Kenwood dialect (QMX/(tr)uSDX), USB and Data-Pkt are the exact "
+                + "same command -- that CAT family has no distinct Data/Pkt mode code of its own.");
+        addSpinnerRow(page, "Mode", Arrays.asList("None", "USB", "Data-Pkt"),
+                StationSettings.rigModeSetting(this),
+                index -> StationSettings.setRigModeSetting(this, index));
 
         addHeader(page, "Split Operation");
         addDisabledRow(page, "None / Rig / Fake It");
@@ -427,13 +437,23 @@ public final class SettingsActivity extends AppCompatActivity {
             addDisabledRow(rigDeviceGroup, "No USB serial devices found");
             return;
         }
+        UsbDevice connected = rigManager.connectedDevice();
         for (RigManager.DeviceInfo info : devices) {
             RadioButton option = new RadioButton(this);
             option.setId(View.generateViewId());
             option.setText(info.label);
+            option.setChecked(connected != null && sameDevice(info.device, connected));
             usbDeviceByButtonId.put(option.getId(), info.device);
             rigDeviceGroup.addView(option);
         }
+    }
+
+    /** {@link UsbDevice} doesn't override equals() -- matches on vendor/product/device IDs instead, same
+     * identity a real physical device keeps across this page's own list being rebuilt from scratch. */
+    private static boolean sameDevice(UsbDevice a, UsbDevice b) {
+        return a.getVendorId() == b.getVendorId()
+                && a.getProductId() == b.getProductId()
+                && a.getDeviceId() == b.getDeviceId();
     }
 
     private void connectToSelectedUsbDevice() {

@@ -35,6 +35,15 @@ public interface RigProtocol {
         throw new IOException("This rig's CAT dialect has no power-level command");
     }
 
+    /**
+     * Explicit CAT mode-set -- {@code mode} is {@code "USB"} or {@code "DATA_PKT"} (callers
+     * never pass a "none" value; that choice means never calling this at all, which leaves
+     * whatever mode the rig is already in alone). Default: not supported.
+     */
+    default void setMode(String mode) throws IOException {
+        throw new IOException("This rig's CAT dialect has no mode-set command wired up");
+    }
+
     /** Releases any resources beyond the serial port itself (which the caller owns and closes separately). No-op by default since the hand-rolled protocols don't own anything extra. */
     default void close() {
     }

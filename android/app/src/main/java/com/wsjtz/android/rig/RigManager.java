@@ -143,6 +143,7 @@ public final class RigManager {
     private UsbSerialPort openPort;
     private volatile RigProtocol protocol; // read from TxEngine's own Tx thread, written on ioExecutor -- must be visible across both
     private volatile PttMethod pttMethod = PttMethod.CAT; // same visibility need as protocol -- read from TxEngine's thread
+    private volatile UsbDevice connectedDevice; // read from SettingsActivity to restore the checked USB-device row across a rebuild of its own page
     private Runnable pttWatchdog;
 
     public RigManager(Context context) {
@@ -165,6 +166,13 @@ public final class RigManager {
 
     public boolean isConnected() {
         return protocol != null;
+    }
+
+    /** The USB device last successfully connected to, if any, even if a later page rebuild in
+     * SettingsActivity re-lists devices from scratch -- RigConnectionHolder keeps this instance (and the
+     * live connection) alive across that rebuild, this just lets the UI reflect it. Null when not connected. */
+    public UsbDevice connectedDevice() {
+        return connectedDevice;
     }
 
     public void connect(UsbDevice device, ProtocolType protocolType, SerialConfig config, ResultCallback<Void> callback) {
@@ -232,6 +240,7 @@ public final class RigManager {
                     port.setRTS(config.forceRts == ForceLine.HIGH);
                 }
                 openPort = port;
+                connectedDevice = driver.getDevice();
                 pttMethod = config.pttMethod;
                 switch (protocolType) {
                     case YAESU_FT817:
@@ -280,6 +289,7 @@ public final class RigManager {
                 openPort = null;
             }
             protocol = null;
+            connectedDevice = null;
         });
     }
 
@@ -296,6 +306,24 @@ public final class RigManager {
                 postResult(callback, null);
             } catch (IOException e) {
                 postError(callback, "Set frequency failed: " + e.getMessage());
+            }
+        });
+    }
+
+    /** {@code mode} is {@code "USB"} or {@code "DATA_PKT"} -- see {@link RigProtocol#setMode}. A
+     * no-op from the caller's perspective when no rig is connected. */
+    public void setModeAsync(String mode, ResultCallback<Void> callback) {
+        RigProtocol current = protocol;
+        if (current == null) {
+            callback.onError("Not connected");
+            return;
+        }
+        ioExecutor.execute(() -> {
+            try {
+                current.setMode(mode);
+                postResult(callback, null);
+            } catch (IOException e) {
+                postError(callback, "Set mode failed: " + e.getMessage());
             }
         });
     }

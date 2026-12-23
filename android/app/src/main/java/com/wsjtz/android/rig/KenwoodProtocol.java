@@ -43,6 +43,14 @@ public final class KenwoodProtocol implements RigProtocol {
         send(on ? "TX" : "RX");
     }
 
+    @Override
+    public void setMode(String mode) throws IOException {
+        // QMX manual's own MD table (see parseModeResponse) has no distinct Data/Pkt code --
+        // USB (MD2) is what real digital-mode (FT8 etc.) operation on this rig family already
+        // uses, so "USB" and "DATA_PKT" both mean the same command here.
+        send("MD2");
+    }
+
     private void send(String command) throws IOException {
         io.write((command + ";").getBytes(StandardCharsets.US_ASCII));
     }

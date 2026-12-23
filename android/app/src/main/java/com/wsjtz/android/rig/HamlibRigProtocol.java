@@ -78,6 +78,14 @@ final class HamlibRigProtocol implements RigProtocol {
     }
 
     @Override
+    public void setMode(String mode) throws IOException {
+        String hamlibMode = "DATA_PKT".equals(mode) ? "PKTUSB" : "USB";
+        if (HamlibNative.nativeSetMode(handle, hamlibMode) != 0) {
+            throw new IOException("Hamlib rig_set_mode(" + hamlibMode + ") failed -- this rig's backend may not support it");
+        }
+    }
+
+    @Override
     public int getPowerPercent() throws IOException {
         int percent = HamlibNative.nativeGetPowerPercent(handle);
         if (percent < 0) {

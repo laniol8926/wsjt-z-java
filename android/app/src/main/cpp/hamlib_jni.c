@@ -211,6 +211,24 @@ Java_com_wsjtz_android_rig_HamlibNative_nativeGetMode(JNIEnv *env, jclass clazz,
     return (*env)->NewStringUTF(env, rig_strrmode(mode));
 }
 
+JNIEXPORT jint JNICALL
+Java_com_wsjtz_android_rig_HamlibNative_nativeSetMode(JNIEnv *env, jclass clazz, jlong handle, jstring modeName)
+{
+    RIG *rig = (RIG *) (intptr_t) handle;
+    if (!rig)
+    {
+        return -1;
+    }
+    const char *modeStr = (*env)->GetStringUTFChars(env, modeName, NULL);
+    rmode_t mode = rig_parse_mode(modeStr);
+    (*env)->ReleaseStringUTFChars(env, modeName, modeStr);
+    if (mode == RIG_MODE_NONE)
+    {
+        return -1;
+    }
+    return rig_set_mode(rig, RIG_VFO_CURR, mode, RIG_PASSBAND_NOCHANGE);
+}
+
 // RIG_LEVEL_RFPOWER is normalized 0.0-1.0 by Hamlib's own convention (not
 // watts -- the actual watts-per-1.0 varies by rig and isn't exposed
 // uniformly), so the Java side works in 0-100 (%) and this just divides by

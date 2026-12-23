@@ -568,11 +568,34 @@ public final class MainActivity extends AppCompatActivity {
         rigManager.setFrequencyAsync(dialHz, new RigManager.ResultCallback<Void>() {
             @Override
             public void onResult(Void value) {
+                applyConfiguredRigMode();
             }
 
             @Override
             public void onError(String message) {
                 Toast.makeText(MainActivity.this, "Band retune failed: " + message, Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    /** Settings > Radio's Mode setting (None/USB/Data-Pkt) -- a no-op unless the user has
+     * actually picked a mode to force. Reasserted alongside every retune (same places that call
+     * {@link #retuneRigForBand}), not just once at connect time, so it stays correct across a
+     * reconnect or a mode the rig's own front panel drifted away from. */
+    private void applyConfiguredRigMode() {
+        int modeSetting = StationSettings.rigModeSetting(this);
+        if (modeSetting == StationSettings.RIG_MODE_SETTING_NONE) {
+            return;
+        }
+        String mode = modeSetting == StationSettings.RIG_MODE_SETTING_DATA_PKT ? "DATA_PKT" : "USB";
+        rigManager.setModeAsync(mode, new RigManager.ResultCallback<Void>() {
+            @Override
+            public void onResult(Void value) {
+            }
+
+            @Override
+            public void onError(String message) {
+                Toast.makeText(MainActivity.this, "Mode set failed: " + message, Toast.LENGTH_SHORT).show();
             }
         });
     }
