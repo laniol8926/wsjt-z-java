@@ -245,6 +245,7 @@ final class TxEngine {
             track.write(frames, 0, frames.length);
             track.setLoopPoints(0, frameCount, -1);
             track.play();
+            reapplyPreferredDeviceAfterPlay(track);
             while (!abortRequested) {
                 try {
                     Thread.sleep(200);
@@ -256,6 +257,22 @@ final class TxEngine {
         } finally {
             track.stop();
             track.release();
+        }
+    }
+
+    /**
+     * AudioTrack can silently die and get recreated internally mid-session (Android's own
+     * "restoreTrack_l(...): dead IAudioTrack, PCM, creating a new one from start()" recovery
+     * path, confirmed live against this port's own USB audio interface right at the moment a
+     * Tune/Tx keyed) -- on some audio HALs that recreation doesn't reliably keep the previously
+     * set preferred output device, silently falling back to the phone's own speaker: PTT still
+     * keys correctly (a separate CAT path), but no actual modulating audio reaches the radio.
+     * Reasserting the preference immediately after play() is cheap insurance against exactly
+     * that -- setPreferredDevice() is documented safe to call at any point, including mid-playback.
+     */
+    private void reapplyPreferredDeviceAfterPlay(AudioTrack track) {
+        if (preferredOutputDevice != null) {
+            track.setPreferredDevice(preferredOutputDevice);
         }
     }
 
@@ -382,6 +399,7 @@ final class TxEngine {
         try {
             track.write(frames, 0, frames.length);
             track.play();
+            reapplyPreferredDeviceAfterPlay(track);
             long durationMs = Math.round(pcm.length * 1000.0 / sampleRateHz);
             sleepUpToUnlessAborted(durationMs);
         } finally {

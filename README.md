@@ -2336,6 +2336,46 @@ the new stereo-frame construction is accepted by `AudioTrack` and the
 device's actual USB audio output path in both configurations, not just
 Mono's original, already-proven path.
 
+### Phase 19 continued -- "RF power change failed" and "CAT keys radio, no RF output"
+
+Two live reports right after the Output Channels work above, investigated
+with the real mcHF still connected:
+
+**RF power change failed**: confirmed, via Hamlib 4.7.2's own source
+(`rigs/yaesu/ft847.c`'s `mchfqrp_caps.has_set_level = RIG_LEVEL_BAND_SELECT`,
+no `RIG_LEVEL_RFPOWER` at all), that the mcHF's own Hamlib backend
+genuinely does not implement CAT RF-power control -- this is a permanent
+limitation of that backend, not a regression from anything in this port
+or this phase's changes. `HamlibRigProtocol.setPowerPercent`'s existing
+`IOException`/Toast was already the correct, honest behavior for this
+case; nothing to fix in code.
+
+**CAT keys radio, no RF output**: reproduced live by toggling Tune off
+then immediately back on (two `rig_set_ptt` calls about a second apart) --
+`adb logcat` caught `AudioTrack: restoreTrack_l(...): dead IAudioTrack,
+PCM, creating a new one from start()` firing right as the second Tune's
+tone began. This is Android's own internal recovery path for an
+`AudioTrack` whose underlying track died (confirmed real and reproducible
+on this device, not a one-off) -- on this audio HAL, a track recreated
+this way isn't guaranteed to keep the `setPreferredDevice()` routing
+that was set on the original track, which would silently fall back to
+the phone's own speaker: PTT keys the radio correctly (a separate CAT
+path, unaffected), but the actual modulating tone never reaches the
+radio's audio input. Fixed in `TxEngine` by re-calling
+`setPreferredDevice()` immediately after `play()` in both
+`playToneLoopUntilAborted` and `playBlocking` -- cheap, and
+`setPreferredDevice()` is documented safe to call at any point including
+mid-playback, so it's a no-op when no restore happened and a real fix
+when one did. Reproduced the rapid stop/start sequence again after the
+fix with the same `dead IAudioTrack` warning still firing (expected --
+the fix doesn't prevent the underlying restore, it just re-asserts
+routing after it), and confirmed the dumpsys-reported routed device ID
+changed from the unrouted default (`deviceId:0`) to a real non-zero
+device ID once the preference re-applied. Actual RF-on-the-air
+confirmation after a rapid-retune during this specific race still needs
+the user's own on-air check (this verification path can confirm
+software routing, not that a real signal reached the antenna).
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
