@@ -409,7 +409,13 @@ public final class SettingsActivity extends AppCompatActivity {
                 index -> StationSettings.setRigModeSetting(this, index));
 
         addHeader(page, "Split Operation");
-        addDisabledRow(page, "None / Rig / Fake It");
+        addNote(page, "The real app uses Rig/Fake It for EME Doppler correction or a manual XIT "
+                + "offset -- this port has neither yet, so this setting currently has no observable "
+                + "effect (Tx frequency always equals Rx frequency here). Wired up as a placeholder "
+                + "ahead of that future work, at the user's own request.");
+        addSpinnerRow(page, "Split Operation", Arrays.asList("None", "Rig", "Fake It"),
+                StationSettings.rigSplitOperation(this),
+                index -> StationSettings.setRigSplitOperation(this, index));
 
         Button testCatButton = new Button(this);
         testCatButton.setText("Test CAT");

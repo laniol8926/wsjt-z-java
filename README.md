@@ -2272,15 +2272,21 @@ returning(0)`); Mode = Data-Pkt fails cleanly and visibly (Hamlib's own
 Toast rather than silently doing nothing) -- a real, honest backend
 limitation on this specific radio, not a bug in this integration.
 
-**Split Operation is still a disabled stub, now for a found-not-decided
-reason**: reading the real desktop app's own split-frequency path
+**Split Operation**: reading the real desktop app's own split-frequency path
 (`Configuration::impl::transceiver_tx_frequency`, `m_freqTxNominal` in
 `mainwindow.cpp`) shows Rig/Fake It split exists there for EME Doppler
 correction and manual XIT -- in the ordinary case `m_freqTxNominal ==
 m_freqNominal` (Tx frequency equals Rx frequency), so split moves nothing.
-This port has neither Doppler tracking nor an XIT control, so wiring the CAT
-split commands alone would add a toggle that can never actually do anything
-differently -- raised to the user rather than built silently either way.
+This port has neither Doppler tracking nor an XIT control yet, so this was
+raised to the user rather than built silently; asked directly, the user chose
+to wire up the None/Rig/Fake It setting now anyway, as a placeholder ahead of
+future XIT/Doppler work, understanding it has no observable effect yet. Added
+`StationSettings.rigSplitOperation`/`setRigSplitOperation` (persisted, default
+None) and a real Settings > Radio Spinner with a note explaining exactly why
+it's currently inert -- deliberately *not* wired to any CAT split command yet,
+since doing that without a real Tx-frequency-differs-from-Rx-frequency
+concept behind it would just be an undocumented no-op dressed up as a working
+toggle.
 
 Rather than hand-deriving expected values, this port was verified against
 **real golden vectors from the actual compiled Fortran implementation**:

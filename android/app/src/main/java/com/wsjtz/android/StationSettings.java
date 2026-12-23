@@ -59,6 +59,7 @@ final class StationSettings {
     private static final String KEY_RIG_FORCE_RTS = "rig_force_rts";
     private static final String KEY_RIG_PTT_METHOD = "rig_ptt_method";
     private static final String KEY_RIG_MODE_SETTING = "rig_mode_setting";
+    private static final String KEY_RIG_SPLIT_OPERATION = "rig_split_operation";
     private static final String KEY_RIG_POLL_INTERVAL_SECONDS = "rig_poll_interval_seconds";
     private static final String KEY_DX_CALL = "dx_call";
     private static final String KEY_TX_TO_RX_WINDOW = "tx_to_rx_window";
@@ -136,6 +137,14 @@ final class StationSettings {
     static final int RIG_MODE_SETTING_NONE = 0;
     static final int RIG_MODE_SETTING_USB = 1;
     static final int RIG_MODE_SETTING_DATA_PKT = 2;
+
+    /** {@link #rigSplitOperation}'s persisted values. Placeholder for future XIT/Doppler-correction
+     * work -- this port has neither yet, so Rig/Fake It currently have no observable effect (Tx
+     * frequency always equals Rx frequency here, same as the real app's own ordinary-case behavior
+     * when nothing is actually asking for a different Tx frequency). */
+    static final int RIG_SPLIT_OPERATION_NONE = 0;
+    static final int RIG_SPLIT_OPERATION_RIG = 1;
+    static final int RIG_SPLIT_OPERATION_FAKE_IT = 2;
 
     private StationSettings() {}
 
@@ -612,6 +621,14 @@ final class StationSettings {
     }
     static void setRigModeSetting(Context context, int mode) {
         prefs(context).edit().putInt(KEY_RIG_MODE_SETTING, mode).apply();
+    }
+
+    /** One of {@code RIG_SPLIT_OPERATION_*}. */
+    static int rigSplitOperation(Context context) {
+        return prefs(context).getInt(KEY_RIG_SPLIT_OPERATION, RIG_SPLIT_OPERATION_NONE);
+    }
+    static void setRigSplitOperation(Context context, int splitOperation) {
+        prefs(context).edit().putInt(KEY_RIG_SPLIT_OPERATION, splitOperation).apply();
     }
 
     /** 0 = polling off. */
