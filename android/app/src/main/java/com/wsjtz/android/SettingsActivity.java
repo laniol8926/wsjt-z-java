@@ -63,6 +63,8 @@ public final class SettingsActivity extends AppCompatActivity {
 
     private final Map<Integer, AudioDeviceInfo> deviceByButtonId = new HashMap<>();
     private RadioGroup audioDeviceGroup;
+    private final Map<Integer, AudioDeviceInfo> outputDeviceByButtonId = new HashMap<>();
+    private RadioGroup audioOutputDeviceGroup;
     private ActivityResultLauncher<String[]> importLogLauncher;
     private final Map<Integer, UsbDevice> usbDeviceByButtonId = new HashMap<>();
     private RigManager rigManager;
@@ -307,9 +309,11 @@ public final class SettingsActivity extends AppCompatActivity {
         addIntEditText(page, "Poll Interval (s, not yet wired to the main screen -- see note below)",
                 StationSettings.rigPollIntervalSeconds(this),
                 seconds -> StationSettings.setRigPollIntervalSeconds(this, seconds));
-        addNote(page, "This connection lives only while Settings is open, for now -- wiring a "
-                + "persistent rig connection + periodic poll into the main monitoring screen is "
-                + "the next step after this.");
+        addNote(page, "The connection itself is shared with the main screen (RigConnectionHolder) "
+                + "and survives leaving this tab -- connect here once, then Band/Tune/Tx on the main "
+                + "screen all use it. Only the periodic poll above isn't wired up yet (no automatic "
+                + "frequency/mode readback on an interval); CAT commands the app sends on their own "
+                + "(retune, PTT, power) still go out immediately either way.");
 
         addHeader(page, "CAT Control");
         addIntEditText(page, "Baud Rate (mcHF ignores this; QMX/(tr)uSDX/FT-857D use it)",
@@ -508,7 +512,17 @@ public final class SettingsActivity extends AppCompatActivity {
         page.addView(refresh);
 
         addSubHeader(page, "Output");
-        addDisabledRow(page, "(no Tx audio synthesizer in this port yet, so there's nothing to play out)");
+        addNote(page, "Where the real app plays Tx audio to key your radio's mic/line input -- "
+                + "e.g. a USB audio interface. Picking the wrong device here is why CAT can key "
+                + "PTT (a separate, serial path) while no actual tone reaches the radio.");
+        audioOutputDeviceGroup = new RadioGroup(this);
+        audioOutputDeviceGroup.setOrientation(LinearLayout.VERTICAL);
+        page.addView(audioOutputDeviceGroup);
+        populateAudioOutputDevices();
+        Button refreshOutput = new Button(this);
+        refreshOutput.setText("Refresh devices");
+        refreshOutput.setOnClickListener(v -> populateAudioOutputDevices());
+        page.addView(refreshOutput);
         addDisabledRow(page, "Channels: Mono (fixed -- the decode engine requires mono)");
 
         addHeader(page, "Save Directory");
@@ -555,6 +569,35 @@ public final class SettingsActivity extends AppCompatActivity {
             AudioDeviceInfo device = deviceByButtonId.get(checkedId);
             int deviceId = (device != null) ? device.getId() : StationSettings.NO_DEVICE_ID;
             StationSettings.setPreferredAudioDeviceId(this, deviceId);
+        });
+    }
+
+    private void populateAudioOutputDevices() {
+        audioOutputDeviceGroup.removeAllViews();
+        outputDeviceByButtonId.clear();
+
+        int preferredId = StationSettings.preferredAudioOutputDeviceId(this);
+
+        RadioButton defaultOption = new RadioButton(this);
+        defaultOption.setId(View.generateViewId());
+        defaultOption.setText("System default");
+        defaultOption.setChecked(preferredId == StationSettings.NO_DEVICE_ID);
+        audioOutputDeviceGroup.addView(defaultOption);
+
+        AudioManager audioManager = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        for (AudioDeviceInfo device : audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            RadioButton option = new RadioButton(this);
+            option.setId(View.generateViewId());
+            option.setText(deviceLabel(device));
+            option.setChecked(device.getId() == preferredId);
+            audioOutputDeviceGroup.addView(option);
+            outputDeviceByButtonId.put(option.getId(), device);
+        }
+
+        audioOutputDeviceGroup.setOnCheckedChangeListener((group, checkedId) -> {
+            AudioDeviceInfo device = outputDeviceByButtonId.get(checkedId);
+            int deviceId = (device != null) ? device.getId() : StationSettings.NO_DEVICE_ID;
+            StationSettings.setPreferredAudioOutputDeviceId(this, deviceId);
         });
     }
 

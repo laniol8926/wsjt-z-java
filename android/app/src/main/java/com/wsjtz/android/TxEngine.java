@@ -1,5 +1,6 @@
 package com.wsjtz.android;
 
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
 import android.os.Handler;
@@ -54,6 +55,7 @@ final class TxEngine {
     private final AtomicBoolean transmitting = new AtomicBoolean(false);
     private volatile Thread txThread;
     private volatile boolean abortRequested;
+    private volatile AudioDeviceInfo preferredOutputDevice;
 
     TxEngine(RigManager rigManager) {
         this.rigManager = rigManager;
@@ -61,6 +63,15 @@ final class TxEngine {
 
     boolean isTransmitting() {
         return transmitting.get();
+    }
+
+    /** Null means system default output routing. Same "resolve by id, re-apply every call" shape as
+     * {@link SlotCaptureEngine#setPreferredAudioDevice}, since a USB interface can be unplugged/replugged
+     * between calls. Without this, the synthesized Tx tone plays out of the phone's own speaker/earpiece
+     * instead of the interface wired into the radio -- CAT still keys PTT fine (a separate path), so that
+     * symptom alone ("rig keys but no RF") doesn't point at CAT at all. */
+    void setPreferredOutputDevice(AudioDeviceInfo device) {
+        this.preferredOutputDevice = device;
     }
 
     /** Immediately stops any in-progress Tx: unkeys PTT, stops audio. Safe to call when not transmitting. */
@@ -215,6 +226,9 @@ final class TxEngine {
                 .setBufferSizeInBytes(pcm.length * 2)
                 .setTransferMode(AudioTrack.MODE_STATIC)
                 .build();
+        if (preferredOutputDevice != null) {
+            track.setPreferredDevice(preferredOutputDevice);
+        }
         try {
             track.write(pcm, 0, pcm.length);
             track.setLoopPoints(0, frameCount, -1);
@@ -318,6 +332,9 @@ final class TxEngine {
                 .setBufferSizeInBytes(pcm.length * 2)
                 .setTransferMode(AudioTrack.MODE_STATIC)
                 .build();
+        if (preferredOutputDevice != null) {
+            track.setPreferredDevice(preferredOutputDevice);
+        }
         try {
             track.write(pcm, 0, pcm.length);
             track.play();

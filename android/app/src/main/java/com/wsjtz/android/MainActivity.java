@@ -270,6 +270,7 @@ public final class MainActivity extends AppCompatActivity {
                 }
                 statusBarText.setText("Tuning: " + currentRxFrequencyHz + " Hz");
                 WaterfallData.get().setTransmitting(true);
+                txEngine.setPreferredOutputDevice(findPreferredAudioOutputDevice());
                 txEngine.startTune(currentRxFrequencyHz, StationSettings.txWatchdogMinutes(this), new TxEngine.TuneListener() {
                     @Override
                     public void onTuneFinished(boolean watchdogTriggered) {
@@ -516,6 +517,14 @@ public final class MainActivity extends AppCompatActivity {
         }
         bandSpinner.setSelection(initialPosition, false);
         updateBandDialFreqText();
+        // setSelection() above restores currentBand/the spinner's displayed position but,
+        // same as any programmatic setSelection() before a listener is attached, never fires
+        // onItemSelected -- so without this, a restored band (from a previous session) never
+        // gets pushed to the rig at all: the app shows the right band, the rig stays wherever
+        // it physically was, and they silently disagree until the user re-picks a *different*
+        // band (re-picking the same one doesn't fire the listener either). Caught live: app
+        // showed 17m, the radio was still sitting on 20m.
+        retuneRigForBand(currentBand);
 
         bandSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
@@ -523,21 +532,9 @@ public final class MainActivity extends AppCompatActivity {
                 currentBand = position == 0 ? null : Band.all()[position - 1];
                 StationSettings.setLastBand(MainActivity.this, currentBand == null ? "" : currentBand.name());
                 updateBandDialFreqText();
+                retuneRigForBand(currentBand);
                 if (currentBand == null) {
                     return;
-                }
-                long dialHz = currentBand.dialHzFor(currentMode);
-                if (rigManager.isConnected()) {
-                    rigManager.setFrequencyAsync(dialHz, new RigManager.ResultCallback<Void>() {
-                        @Override
-                        public void onResult(Void value) {
-                        }
-
-                        @Override
-                        public void onError(String message) {
-                            Toast.makeText(MainActivity.this, "Band retune failed: " + message, Toast.LENGTH_SHORT).show();
-                        }
-                    });
                 }
                 // Stale: last band's decodes don't belong to this one.
                 bandActivityDecodes.clear();
@@ -557,6 +554,25 @@ public final class MainActivity extends AppCompatActivity {
 
             @Override
             public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+    }
+
+    /** Retunes a connected rig to match the given band (no-op if none/not connected). Shared by
+     * both an explicit spinner pick and the startup restore of a previous session's band. */
+    private void retuneRigForBand(Band band) {
+        if (band == null || !rigManager.isConnected()) {
+            return;
+        }
+        long dialHz = band.dialHzFor(currentMode);
+        rigManager.setFrequencyAsync(dialHz, new RigManager.ResultCallback<Void>() {
+            @Override
+            public void onResult(Void value) {
+            }
+
+            @Override
+            public void onError(String message) {
+                Toast.makeText(MainActivity.this, "Band retune failed: " + message, Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -648,6 +664,10 @@ public final class MainActivity extends AppCompatActivity {
         renderBandActivity();
         applySwlMode(StationSettings.swlMode(this)); // picks up a Switch To/Clone Into/Reset from Configurations
         engine.setSingleDecode(StationSettings.singleDecode(this), currentRxFrequencyHz); // picks up a Settings/General change
+        // Picks up a rig just connected in Settings > Radio while this screen was backgrounded --
+        // otherwise the app can sit on one band while the rig, having never been told, sits on
+        // whatever it physically was on before (the bug this retune call exists to close).
+        retuneRigForBand(currentBand);
     }
 
     private void refreshWorkedIndex() {
@@ -742,6 +762,21 @@ public final class MainActivity extends AppCompatActivity {
         }
         AudioManager audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
         for (AudioDeviceInfo device : audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
+            if (device.getId() == preferredId) {
+                return device;
+            }
+        }
+        return null; // saved device no longer connected -- fall back to system default
+    }
+
+    /** Resolves the output device id saved from SettingsActivity to a live AudioDeviceInfo, if still connected. */
+    private AudioDeviceInfo findPreferredAudioOutputDevice() {
+        int preferredId = StationSettings.preferredAudioOutputDeviceId(this);
+        if (preferredId == StationSettings.NO_DEVICE_ID) {
+            return null;
+        }
+        AudioManager audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
+        for (AudioDeviceInfo device : audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
             if (device.getId() == preferredId) {
                 return device;
             }
@@ -1290,6 +1325,7 @@ public final class MainActivity extends AppCompatActivity {
             return;
         }
 
+        txEngine.setPreferredOutputDevice(findPreferredAudioOutputDevice());
         txEngine.send(currentMode, message, currentRxFrequencyHz, StationSettings.txWatchdogMinutes(this),
                 StationSettings.txFirst(this),
                 new TxEngine.Listener() {

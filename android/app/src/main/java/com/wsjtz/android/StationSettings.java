@@ -25,6 +25,7 @@ final class StationSettings {
     private static final String KEY_MY_CALL = "my_call";
     private static final String KEY_MY_GRID = "my_grid";
     private static final String KEY_AUDIO_DEVICE_ID = "audio_device_id";
+    private static final String KEY_AUDIO_OUTPUT_DEVICE_ID = "audio_output_device_id";
     private static final String KEY_BLANK_LINE_BETWEEN_PERIODS = "blank_line_between_periods";
     private static final String KEY_START_NEW_PERIOD_AT_TOP = "start_new_period_at_top";
     private static final String KEY_DECODED_TEXT_SIZE_SP = "decoded_text_size_sp";
@@ -138,6 +139,16 @@ final class StationSettings {
 
     static void setPreferredAudioDeviceId(Context context, int deviceId) {
         prefs(context).edit().putInt(KEY_AUDIO_DEVICE_ID, deviceId).apply();
+    }
+
+    /** Which device {@link TxEngine}'s synthesized audio plays out of -- e.g. a USB
+     * interface wired into the radio's mic input, not the phone's own speaker. */
+    static int preferredAudioOutputDeviceId(Context context) {
+        return prefs(context).getInt(KEY_AUDIO_OUTPUT_DEVICE_ID, NO_DEVICE_ID);
+    }
+
+    static void setPreferredAudioOutputDeviceId(Context context, int deviceId) {
+        prefs(context).edit().putInt(KEY_AUDIO_OUTPUT_DEVICE_ID, deviceId).apply();
     }
 
     /** Matches the real app's default (checked). */

@@ -2010,6 +2010,87 @@ Bars marker moving together) after the bin-count fix above. New
 algorithm and the N-Avg/cumulative/linear-average/reference
 accumulators; `./gradlew test` passes.
 
+### Phase 19 continued — a real bug: CAT keys the radio, but no RF actually goes out
+
+The user hit this live, against real hardware: PTT keyed the radio (its
+own display showed Tx) but nothing actually transmitted. The real
+desktop app's own Settings > Audio tab (`~/audio.png`) has separate
+Input and Output soundcard pickers -- this port only ever had the
+Input one (`SettingsActivity.populateAudioDevices()`,
+`SlotCaptureEngine.setPreferredAudioDevice`). `TxEngine`'s two
+`AudioTrack`s (`playBlocking` for real Tx, `playToneLoopUntilAborted`
+for Tune) never called `setPreferredDevice` at all, so the synthesized
+Tx tone always played out of the phone's own default output route (its
+own speaker/earpiece) instead of the USB audio interface wired into the
+radio's mic input -- confirmed on-device: Settings > Audio's Output
+list had "System default" selected even with the USB interface already
+chosen for Input. CAT PTT is a wholly separate path (rig command over
+serial), so it keyed the radio fine the whole time; the modulating
+audio just never got there. This is exactly the kind of bug that's
+invisible in any amount of unit testing or even a bench test without a
+real radio hooked up, since both Tx macro-encoding and the CAT key/
+unkey sequence were already covered and passing.
+
+Fixed by adding the missing half: `StationSettings.preferredAudioOutputDeviceId`,
+a second RadioGroup under Settings > Audio's existing Input one (now
+explained with a tooltip-style note pointing straight at this failure
+mode, so it doesn't happen again silently), `TxEngine.setPreferredOutputDevice`
+applied via `AudioTrack.setPreferredDevice` in both playback methods,
+and `MainActivity` resolving the saved device id to a live
+`AudioDeviceInfo` before every `send()`/`startTune()` call (same
+"re-resolve each time, in case of a replug" shape `findPreferredAudioDevice()`
+already used for input). Also fixed the Output section's own stale
+"(no Tx audio synthesizer in this port yet...)" note, left over from
+before `TxEngine` existed.
+
+Verified live on the test phone against the real mcHF: with Output left
+on "System default," Tune keyed the rig with no RF; after switching
+Output to "USB-Audio - USB Interface mchf," Tune keys and the
+Transmit/Tune remembered-power swap, the Tuning status label, and a
+clean stop all behave exactly as before -- now with the tone actually
+reaching the radio.
+
+### Phase 19 continued — a second real bug, same session: the app's Band and the rig's actual VFO silently disagree
+
+Caught right after the audio-output fix above, live against the same
+mcHF: the app showed "17m," the radio was still sitting on 20m. Root
+cause, in `MainActivity.setUpBandSpinner()`: a previous session's band
+is restored from `StationSettings.lastBand` via `bandSpinner.setSelection(initialPosition, false)`
+*before* `setOnItemSelectedListener` is attached a few lines later --
+standard Android `Spinner` behavior is that a programmatic
+`setSelection()` call never fires a listener that isn't registered
+yet, so the only place that actually sends the rig a retune command
+(inside `onItemSelected`) never ran for a restored band. The app's own
+`currentBand` field was correctly restored (so Tx/ADIF/power-by-band
+all silently assumed the restored band was correct); only the rig
+itself was left wherever it physically was. A second, related gap:
+even a fresh pick would only retune if `rigManager.isConnected()` was
+already true at that exact moment -- connecting the rig in Settings >
+Radio *after* the band was already set (the normal order of
+operations: open the app, then go connect the rig) meant the rig
+connected with no retune ever following it, since nothing re-checked
+once the connection came up.
+
+Fixed with a small shared `retuneRigForBand(Band)` helper (pulled out
+of `onItemSelected`'s body) called from three places instead of one:
+the explicit spinner pick (unchanged behavior), once right after the
+startup restore in `setUpBandSpinner()`, and once from `onResume()` --
+the same "picks up a change made in Settings while this screen was
+backgrounded" pattern `onResume()` already uses for the Tx macros/
+decoded-text-size/SWL-mode settings, so returning from Settings >
+Radio after connecting also retunes immediately. Confirmed live via
+`adb logcat`: tapping Settings' Done button after connecting produced
+an immediate `hamlib_jni: rig_set_freq ... returning(0)` and the user
+confirmed the mcHF's own display followed to 17m.
+
+Also fixed in the same pass: Settings > Radio's own note calling this
+"only lives while Settings is open, for now" was stale -- that
+limitation was already closed by an earlier phase's `RigConnectionHolder`
+(one `RigManager` shared by both Activities, outliving the Settings
+screen it was opened from); only the separate Poll Interval field
+really is still unwired, so the note was corrected to say that instead
+of describing a bug that no longer exists.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
