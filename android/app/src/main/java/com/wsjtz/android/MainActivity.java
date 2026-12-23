@@ -442,7 +442,18 @@ public final class MainActivity extends AppCompatActivity {
      */
     private void applyRfPowerPercent(int percent, boolean rememberByBand) {
         StationSettings.setRfPowerPercent(this, percent);
+        // The real, always-working RF power control: scales the synthesized Tx tone/waveform's
+        // own amplitude (the audio drive level fed to the radio), confirmed as the mechanism that
+        // actually matters -- the user's own prior workaround was reaching for the phone's
+        // hardware volume buttons to do exactly this, since neither hand-rolled CAT dialect below
+        // implements a power-level command at all, and even a connected Hamlib backend may not
+        // (e.g. the mcHF's own backend only supports RIG_LEVEL_BAND_SELECT).
+        txEngine.setPowerPercent(percent);
         if (rigManager.isConnected()) {
+            // Best-effort CAT power-level command too, for any rig/backend where it does exist --
+            // no Toast on failure since that's the expected case for most of this port's
+            // configurations and would otherwise read as "the slider didn't work" when it did
+            // (via the audio-drive path above).
             rigManager.setPowerPercentAsync(percent, new RigManager.ResultCallback<Void>() {
                 @Override
                 public void onResult(Void value) {
@@ -450,7 +461,6 @@ public final class MainActivity extends AppCompatActivity {
 
                 @Override
                 public void onError(String message) {
-                    Toast.makeText(MainActivity.this, "RF power change failed: " + message, Toast.LENGTH_SHORT).show();
                 }
             });
         }

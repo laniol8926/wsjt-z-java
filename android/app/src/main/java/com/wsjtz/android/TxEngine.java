@@ -57,6 +57,7 @@ final class TxEngine {
     private volatile boolean abortRequested;
     private volatile AudioDeviceInfo preferredOutputDevice;
     private volatile int outputChannel = StationSettings.AUDIO_OUTPUT_CHANNEL_MONO;
+    private volatile int powerPercent = 100;
 
     TxEngine(RigManager rigManager) {
         this.rigManager = rigManager;
@@ -83,6 +84,20 @@ final class TxEngine {
      * kind of "CAT keys the radio but no RF comes out" symptom this exists to rule out). */
     void setOutputChannel(int channel) {
         this.outputChannel = channel;
+    }
+
+    /** RF Pwr, 0-100% -- on rigs/backends with no working CAT power-level command (confirmed the
+     * common case in this port: the hand-rolled Yaesu/Kenwood dialects don't implement it at all,
+     * and even a connected Hamlib backend may not -- e.g. the mcHF's own backend only supports
+     * RIG_LEVEL_BAND_SELECT, nothing else), this is the only thing that actually controls RF
+     * output: it scales the synthesized tone/waveform's own amplitude, i.e. the Tx audio drive
+     * level fed to the radio's mic/data input, the same real mechanism a user would otherwise have
+     * to reach for the phone's own hardware volume buttons to get (confirmed as the user's actual
+     * workaround prior to this). Applied unconditionally alongside whatever CAT command also gets
+     * attempted -- harmless on a rig where CAT power control does work (100% leaves full-scale
+     * drive unchanged), a real fix everywhere else. */
+    void setPowerPercent(int percent) {
+        this.powerPercent = Math.max(0, Math.min(100, percent));
     }
 
     /** Immediately stops any in-progress Tx: unkeys PTT, stops audio. Safe to call when not transmitting. */
@@ -224,8 +239,9 @@ final class TxEngine {
         int frameCount = sampleRateHz; // exactly 1 second -- always a whole number of cycles of an integer-Hz tone, so the hardware loop point is glitch-free
         short[] pcm = new short[frameCount];
         double radiansPerSample = 2.0 * Math.PI * f0Hz / sampleRateHz;
+        double amplitude = Short.MAX_VALUE * (powerPercent / 100.0);
         for (int i = 0; i < frameCount; i++) {
-            pcm[i] = (short) Math.round(Math.sin(radiansPerSample * i) * Short.MAX_VALUE);
+            pcm[i] = (short) Math.round(Math.sin(radiansPerSample * i) * amplitude);
         }
 
         short[] frames = toOutputFrames(pcm);
@@ -377,9 +393,10 @@ final class TxEngine {
 
     private void playBlocking(double[] wave) {
         short[] pcm = new short[wave.length];
+        double amplitude = Short.MAX_VALUE * (powerPercent / 100.0);
         for (int i = 0; i < wave.length; i++) {
             double clamped = Math.max(-1.0, Math.min(1.0, wave[i]));
-            pcm[i] = (short) Math.round(clamped * Short.MAX_VALUE);
+            pcm[i] = (short) Math.round(clamped * amplitude);
         }
 
         int sampleRateHz = SlotTiming.SAMPLE_RATE_HZ;

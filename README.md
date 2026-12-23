@@ -2376,6 +2376,30 @@ confirmation after a rapid-retune during this specific race still needs
 the user's own on-air check (this verification path can confirm
 software routing, not that a real signal reached the antenna).
 
+### Phase 19 continued -- RF Pwr slider needed to actually control output
+
+The user corrected the premise of the "RF power change failed" item
+above directly: on their real setup, RF output is controlled by the Tx
+audio drive level (what the phone's own hardware volume buttons were
+being used for, as a manual workaround), not by any CAT command --
+exactly consistent with the Hamlib-source finding that neither this
+port's hand-rolled Yaesu/Kenwood dialects nor the mcHF's own Hamlib
+backend implement a power-level command at all. The RF Pwr slider
+needed to drive that real mechanism, not just attempt a CAT command
+that was never going to work for most of this port's configurations.
+
+Added `TxEngine.setPowerPercent(int)`, scaling the synthesized tone's
+(`playToneLoopUntilAborted`) and the FT8/FT4 waveform's
+(`playBlocking`) own amplitude by the percentage before generating PCM,
+instead of always generating full-scale (`Short.MAX_VALUE`) samples.
+Wired from `MainActivity.applyRfPowerPercent` alongside the existing
+best-effort CAT `setPowerPercentAsync` call (now silent on failure
+rather than a Toast -- an expected, common case, not a user-facing
+error, now that the audio-drive path is the one actually doing the
+job). Verified live against the real mcHF: Tune at 58%, then again
+after dragging the slider down to 23%, then restored to ~55% -- all
+three kept/unkeyed cleanly with no `AudioTrack` errors in `adb logcat`.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
