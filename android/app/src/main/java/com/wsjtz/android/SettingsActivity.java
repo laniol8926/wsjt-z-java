@@ -1,6 +1,7 @@
 package com.wsjtz.android;
 
 import android.content.Context;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.hardware.usb.UsbDevice;
 import android.media.AudioDeviceInfo;
@@ -21,6 +22,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
+import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -67,6 +69,7 @@ public final class SettingsActivity extends AppCompatActivity {
     private final Map<Integer, AudioDeviceInfo> outputDeviceByButtonId = new HashMap<>();
     private RadioGroup audioOutputDeviceGroup;
     private ActivityResultLauncher<String[]> importLogLauncher;
+    private ActivityResultLauncher<String[]> linkLogLauncher;
     private final Map<Integer, UsbDevice> usbDeviceByButtonId = new HashMap<>();
     private RigManager rigManager;
     private RadioGroup rigDeviceGroup;
@@ -78,6 +81,8 @@ public final class SettingsActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         importLogLauncher = registerForActivityResult(
                 new ActivityResultContracts.OpenDocument(), this::onLogFilePicked);
+        linkLogLauncher = registerForActivityResult(
+                new ActivityResultContracts.OpenDocument(), this::onLogFileLinked);
         setContentView(R.layout.activity_settings);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
@@ -697,8 +702,24 @@ public final class SettingsActivity extends AppCompatActivity {
     private void buildReportingPage(LinearLayout page) {
         addNote(page, "PSK Reporter and the UDP server need network spotting/a local network listener this port doesn't have. Logging itself is real -- the main screen's Log QSO button appends to the same ADIF file this app reads for Colors' New Call/New Grid/Worked B4 highlighting.");
         addHeader(page, "Logging");
-        addDisabledRow(page, "Log file: " + AdifLog.DISPLAY_LOCATION);
-        addNote(page, "Visible in any file manager under Downloads, so it's easy to pull off the phone -- not named wsjtx_log.adi on purpose, since Android would silently rename this app's own copy the moment a second file by that exact name showed up there (e.g. one you placed yourself to import). To carry a log over from another WSJT-X/WSJT-Z install, use Import below -- scoped storage means this app can't see a file placed in Downloads by hand under any name.");
+        TextView logFileLabel = new TextView(this);
+        logFileLabel.setText("Log file: " + AdifLog.currentLocationLabel(this));
+        page.addView(logFileLabel);
+        addNote(page, "By default this app keeps its own log (wsjtx_log_android.adi, visible in any file manager under Downloads) separate from a real WSJT-X/WSJT-Z install's wsjtx_log.adi, since Android would silently rename this app's copy the moment a second file by that exact name showed up in the same folder. If the desktop log now also lives in Downloads (e.g. synced over from another device), use Link below to point this app directly at that same file -- every QSO logged here then lands in the one shared file, not a separate copy. Import instead does a one-time copy-in, for when you don't want an ongoing shared link.");
+        Button linkButton = new Button(this);
+        linkButton.setText(AdifLog.linkedUri(this) != null ? "Change linked log file..." : "Link external log file...");
+        linkButton.setOnClickListener(v -> linkLogLauncher.launch(new String[] {"*/*"}));
+        page.addView(linkButton);
+        if (AdifLog.linkedUri(this) != null) {
+            Button unlinkButton = new Button(this);
+            unlinkButton.setText("Unlink (use this app's own log again)");
+            unlinkButton.setOnClickListener(v -> {
+                AdifLog.clearLinkedFile(this);
+                Toast.makeText(this, "Unlinked -- back to " + AdifLog.DISPLAY_LOCATION, Toast.LENGTH_LONG).show();
+                recreate();
+            });
+            page.addView(unlinkButton);
+        }
         Button importButton = new Button(this);
         importButton.setText("Import existing log...");
         importButton.setOnClickListener(v -> importLogLauncher.launch(new String[] {"*/*"}));
@@ -738,10 +759,20 @@ public final class SettingsActivity extends AppCompatActivity {
         }
         try {
             AdifLog.importFrom(this, uri);
-            Toast.makeText(this, "Imported into " + AdifLog.DISPLAY_LOCATION, Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Imported into " + AdifLog.currentLocationLabel(this), Toast.LENGTH_LONG).show();
         } catch (IOException e) {
             Toast.makeText(this, "Import failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
         }
+    }
+
+    /** Link external log file... result: an ongoing read+write link, not a one-shot copy -- every future read/append/import goes straight to this file from now on. */
+    private void onLogFileLinked(Uri uri) {
+        if (uri == null) {
+            return;
+        }
+        AdifLog.setLinkedFile(this, uri);
+        Toast.makeText(this, AdifLog.currentLocationLabel(this) + " -- this app and the desktop log now share one file", Toast.LENGTH_LONG).show();
+        recreate();
     }
 
     // ---- Frequencies ------------------------------------------------------
@@ -763,29 +794,60 @@ public final class SettingsActivity extends AppCompatActivity {
 
     private void buildColorsPage(LinearLayout page) {
         addHeader(page, "Decode Highlighting");
-        addNote(page, "New Call/New Grid/Worked B4/My Call in message/CQ in message are real -- they only need wsjtx_log.adi (see the Reporting tab for where that file lives) and/or the message text itself, not a DXCC/country database like the rest of these. My Call in message always wins over every other category, matching the real app's own displaytext.cpp.");
+        addNote(page, "Every checkbox below is real now, all backed by the same ADIF log (see the Reporting tab for where that file lives) plus cty.dat for the DXCC/continent/zone lookups -- Rescan ADIF Log and Download Latest CTY.dat below refresh those two data sources on demand. My Call in message always wins over every other category, matching the real app's own displaytext.cpp; the rest apply in the same priority order as the real app's own default list (models/DecodeHighlightingModel.cpp), highest first.");
         addCheckbox(page, "My Call in message", StationSettings.highlightMyCall(this),
                 checked -> StationSettings.setHighlightMyCall(this, checked));
-        addDisabledCheckbox(page, "New Continent");
-        addDisabledCheckbox(page, "New Continent on Band");
-        addDisabledCheckbox(page, "New CQ Zone");
-        addDisabledCheckbox(page, "New CQ Zone on Band");
-        addDisabledCheckbox(page, "New ITU Zone");
-        addDisabledCheckbox(page, "New ITU Zone on Band");
-        addDisabledCheckbox(page, "New DXCC");
-        addDisabledCheckbox(page, "New DXCC on Band");
+        addColorPickerRow(page, HighlightCategories.MY_CALL);
+        addCheckbox(page, "New Continent", StationSettings.highlightContinent(this),
+                checked -> StationSettings.setHighlightContinent(this, checked));
+        addColorPickerRow(page, HighlightCategories.CONTINENT);
+        addCheckbox(page, "New Continent on Band", StationSettings.highlightContinentOnBand(this),
+                checked -> StationSettings.setHighlightContinentOnBand(this, checked));
+        addColorPickerRow(page, HighlightCategories.CONTINENT_BAND);
+        addCheckbox(page, "New CQ Zone", StationSettings.highlightCqZone(this),
+                checked -> StationSettings.setHighlightCqZone(this, checked));
+        addColorPickerRow(page, HighlightCategories.CQ_ZONE);
+        addCheckbox(page, "New CQ Zone on Band", StationSettings.highlightCqZoneOnBand(this),
+                checked -> StationSettings.setHighlightCqZoneOnBand(this, checked));
+        addColorPickerRow(page, HighlightCategories.CQ_ZONE_BAND);
+        addCheckbox(page, "New ITU Zone", StationSettings.highlightItuZone(this),
+                checked -> StationSettings.setHighlightItuZone(this, checked));
+        addColorPickerRow(page, HighlightCategories.ITU_ZONE);
+        addCheckbox(page, "New ITU Zone on Band", StationSettings.highlightItuZoneOnBand(this),
+                checked -> StationSettings.setHighlightItuZoneOnBand(this, checked));
+        addColorPickerRow(page, HighlightCategories.ITU_ZONE_BAND);
+        addCheckbox(page, "New DXCC", StationSettings.highlightDxcc(this),
+                checked -> StationSettings.setHighlightDxcc(this, checked));
+        addColorPickerRow(page, HighlightCategories.DXCC);
+        addCheckbox(page, "New DXCC on Band", StationSettings.highlightDxccOnBand(this),
+                checked -> StationSettings.setHighlightDxccOnBand(this, checked));
+        addColorPickerRow(page, HighlightCategories.DXCC_BAND);
         addCheckbox(page, "New Grid", StationSettings.highlightNewGrid(this),
                 checked -> StationSettings.setHighlightNewGrid(this, checked));
-        addDisabledCheckbox(page, "New Grid on Band");
+        addColorPickerRow(page, HighlightCategories.NEW_GRID);
+        addCheckbox(page, "New Grid on Band", StationSettings.highlightNewGridOnBand(this),
+                checked -> StationSettings.setHighlightNewGridOnBand(this, checked));
+        addColorPickerRow(page, HighlightCategories.NEW_GRID_BAND);
         addCheckbox(page, "New Call", StationSettings.highlightNewCall(this),
                 checked -> StationSettings.setHighlightNewCall(this, checked));
-        addDisabledCheckbox(page, "New Call on Band");
-        addDisabledCheckbox(page, "LoTW User");
+        addColorPickerRow(page, HighlightCategories.NEW_CALL);
+        addCheckbox(page, "New Call on Band", StationSettings.highlightNewCallOnBand(this),
+                checked -> StationSettings.setHighlightNewCallOnBand(this, checked));
+        addColorPickerRow(page, HighlightCategories.NEW_CALL_BAND);
+        addCheckbox(page, "LoTW User", StationSettings.highlightLotw(this),
+                checked -> StationSettings.setHighlightLotw(this, checked));
+        addColorPickerRow(page, HighlightCategories.LOTW);
         addCheckbox(page, "CQ in message", StationSettings.highlightCq(this),
                 checked -> StationSettings.setHighlightCq(this, checked));
-        addDisabledCheckbox(page, "Transmitted message");
+        addColorPickerRow(page, HighlightCategories.CQ);
+        addCheckbox(page, "Transmitted message", StationSettings.highlightTransmitted(this),
+                checked -> StationSettings.setHighlightTransmitted(this, checked));
+        addColorPickerRow(page, HighlightCategories.TRANSMITTED);
         addCheckbox(page, "Worked B4", StationSettings.highlightWorkedB4(this),
                 checked -> StationSettings.setHighlightWorkedB4(this, checked));
+        addColorPickerRow(page, HighlightCategories.WORKED_B4);
+        addNote(page, "\"Highlight current DX\" lives on the General tab (cb_highlightDX) -- its color is customizable here for consistency with every other category.");
+        addColorPickerRow(page, HighlightCategories.DX);
         Button resetHighlighting = new Button(this);
         resetHighlighting.setText("Reset Highlighting");
         resetHighlighting.setOnClickListener(v -> {
@@ -794,20 +856,65 @@ public final class SettingsActivity extends AppCompatActivity {
             recreate();
         });
         page.addView(resetHighlighting);
-        addDisabledCheckbox(page, "Highlight by Mode");
-        addDisabledCheckbox(page, "Only grid Fields sought");
-        addDisabledCheckbox(page, "Include extra WAE entities");
+        addCheckbox(page, "Highlight by Mode", StationSettings.highlightByMode(this),
+                checked -> StationSettings.setHighlightByMode(this, checked));
+        addCheckbox(page, "Only grid Fields sought", StationSettings.onlyGridFieldsSought(this),
+                checked -> StationSettings.setOnlyGridFieldsSought(this, checked));
+        addCheckbox(page, "Include extra WAE entities", StationSettings.includeWaeEntities(this),
+                checked -> StationSettings.setIncludeWaeEntities(this, checked));
         addCheckbox(page, "Highlight also messages with 73 or RR73", StationSettings.highlight73(this),
                 checked -> StationSettings.setHighlight73(this, checked));
 
+        Button rescanAdif = new Button(this);
+        rescanAdif.setText("Rescan ADIF Log");
+        rescanAdif.setOnClickListener(v -> {
+            int count = AdifLog.readAll(this).size();
+            Toast.makeText(this, "Rescanned ADIF log: " + count + " QSOs found. The main screen re-reads it every time you return to it.", Toast.LENGTH_LONG).show();
+        });
+        page.addView(rescanAdif);
+
         addHeader(page, "Logbook of the World User Validation");
-        addDisabledRow(page, "Users CSV file URL: http://lotw.arrl.org/lotw-user-activity.csv");
-        addDisabledRow(page, "Fetch Now");
-        addDisabledRow(page, "Age of last upload less than: 365 days");
+        addSubHeader(page, "Users CSV file URL");
+        addEditText(page, "Users CSV file URL", StationSettings.lotwCsvUrl(this),
+                text -> StationSettings.setLotwCsvUrl(this, text));
+        Button fetchLotwNow = new Button(this);
+        fetchLotwNow.setText("Fetch Now");
+        page.addView(fetchLotwNow);
+        addIntEditText(page, "Age of last upload less than (days)", StationSettings.lotwAgeConstraintDays(this),
+                days -> StationSettings.setLotwAgeConstraintDays(this, days));
+        fetchLotwNow.setOnClickListener(v -> {
+            fetchLotwNow.setEnabled(false);
+            LotwUsers.fetchNow(this, StationSettings.lotwCsvUrl(this),
+                    () -> {
+                        fetchLotwNow.setEnabled(true);
+                        Toast.makeText(this, "Fetched " + LotwUsers.get(this).userCount() + " LoTW users", Toast.LENGTH_LONG).show();
+                    },
+                    error -> {
+                        fetchLotwNow.setEnabled(true);
+                        Toast.makeText(this, "LoTW fetch failed: " + error, Toast.LENGTH_LONG).show();
+                    });
+        });
 
         addHeader(page, "CTY File Download");
-        addDisabledRow(page, "CTY File Version");
-        addDisabledRow(page, "Download Latest CTY.dat");
+        TextView ctyVersionLabel = new TextView(this);
+        ctyVersionLabel.setText("CTY File Version: " + CtyDatabase.get(this).version());
+        page.addView(ctyVersionLabel);
+        Button downloadCty = new Button(this);
+        downloadCty.setText("Download Latest CTY.dat");
+        downloadCty.setOnClickListener(v -> {
+            downloadCty.setEnabled(false);
+            CtyDatabase.downloadLatest(this,
+                    () -> {
+                        downloadCty.setEnabled(true);
+                        ctyVersionLabel.setText("CTY File Version: " + CtyDatabase.get(this).version());
+                        Toast.makeText(this, "CTY.dat updated", Toast.LENGTH_SHORT).show();
+                    },
+                    error -> {
+                        downloadCty.setEnabled(true);
+                        Toast.makeText(this, "CTY.dat download failed: " + error, Toast.LENGTH_LONG).show();
+                    });
+        });
+        page.addView(downloadCty);
     }
 
     // ---- Advanced ------------------------------------------------------
@@ -977,6 +1084,117 @@ public final class SettingsActivity extends AppCompatActivity {
         checkBox.setChecked(initialValue);
         checkBox.setOnCheckedChangeListener((button, checked) -> onChange.accept(checked));
         page.addView(checkBox);
+    }
+
+    /**
+     * Settings/Colors' per-row foreground/background color pickers -- real app shows this as an
+     * inline "[f/g unset]"/"[b/g unset]" suffix on each DecodeHighlightingListView row (see
+     * ~/colors.png); this port shows the same unset-vs-set state as a small status line plus two
+     * buttons, since a touch UI has no equivalent of double-clicking a list row to edit its color.
+     */
+    private void addColorPickerRow(LinearLayout page, HighlightCategories.Category category) {
+        String bgKey = "highlight_" + category.key + "_bg";
+        String fgKey = "highlight_" + category.key + "_fg";
+
+        TextView status = new TextView(this);
+        status.setPadding(40, 0, 0, 0);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        Button bgButton = new Button(this);
+        bgButton.setText("Set BG\u2026");
+        Button fgButton = new Button(this);
+        fgButton.setText("Set FG\u2026");
+
+        Runnable refresh = () -> {
+            int bg = StationSettings.color(this, bgKey, category.defaultBg);
+            int fg = StationSettings.color(this, fgKey, category.defaultFg);
+            status.setText(String.format(Locale.US, "    [bg: %s] [fg: %s]",
+                    bg == 0 ? "unset" : String.format(Locale.US, "#%06X", bg & 0xFFFFFF),
+                    fg == 0 ? "unset" : String.format(Locale.US, "#%06X", fg & 0xFFFFFF)));
+        };
+        bgButton.setOnClickListener(v -> pickColor("Background: " + category.label,
+                StationSettings.color(this, bgKey, category.defaultBg),
+                picked -> {
+                    StationSettings.setColor(this, bgKey, picked);
+                    refresh.run();
+                }));
+        fgButton.setOnClickListener(v -> pickColor("Foreground: " + category.label,
+                StationSettings.color(this, fgKey, category.defaultFg),
+                picked -> {
+                    StationSettings.setColor(this, fgKey, picked);
+                    refresh.run();
+                }));
+        refresh.run();
+
+        page.addView(status);
+        row.addView(bgButton);
+        row.addView(fgButton);
+        page.addView(row);
+    }
+
+    /** A simple preset-palette-plus-custom-hex picker -- no color-wheel widget in this minimal-deps port, but every real-app default color plus a "None" option is always one tap away. */
+    private void pickColor(String title, int current, IntConsumer onPicked) {
+        int[] palette = {
+                0, // None -- explicit "no override" sentinel, same meaning as the real app's "unset"
+                0xFFFFCDD2, 0xFFFF0063, 0xFFFF99C2, 0xFFFFBF00, 0xFFFFE499, 0xFFA6FF00, 0xFFDDFF99,
+                0xFFFF00FF, 0xFFFFAAFF, 0xFFFFF9C4, 0xFFFFCC99, 0xFFC8E6C9, 0xFF99FFFF, 0xFF990000,
+                0xFFB3E5FC, 0xFFFFFF00, 0xFFE0E0E0, 0xFFFFE0B2,
+                0xFFF44336, 0xFFE91E63, 0xFF9C27B0, 0xFF673AB7, 0xFF3F51B5, 0xFF2196F3, 0xFF03A9F4,
+                0xFF00BCD4, 0xFF009688, 0xFF4CAF50, 0xFF8BC34A, 0xFFCDDC39, 0xFFFF9800, 0xFFFF5722,
+                0xFF795548, 0xFF9E9E9E, 0xFF607D8B, 0xFF000000, 0xFFFFFFFF,
+        };
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(list);
+
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title).setView(scroll)
+                .setNegativeButton("Cancel", null).create();
+
+        for (int c : palette) {
+            Button swatch = new Button(this);
+            boolean isNone = c == 0;
+            swatch.setText(isNone ? "None (no override)" : String.format(Locale.US, "#%06X", c & 0xFFFFFF));
+            int shown = isNone ? Color.LTGRAY : c;
+            swatch.setBackgroundColor(shown);
+            swatch.setTextColor(contrastingTextColor(shown));
+            if (!isNone && c == current) {
+                swatch.setText(swatch.getText() + " \u2713");
+            }
+            swatch.setOnClickListener(v -> {
+                onPicked.accept(isNone ? 0 : (c | 0xFF000000));
+                dialog.dismiss();
+            });
+            list.addView(swatch);
+        }
+
+        LinearLayout customRow = new LinearLayout(this);
+        customRow.setOrientation(LinearLayout.HORIZONTAL);
+        EditText hexInput = new EditText(this);
+        hexInput.setHint("RRGGBB");
+        hexInput.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button applyHex = new Button(this);
+        applyHex.setText("Apply custom hex");
+        applyHex.setOnClickListener(v -> {
+            String text = hexInput.getText().toString().trim();
+            try {
+                int parsed = (int) Long.parseLong(text, 16);
+                onPicked.accept(parsed | 0xFF000000);
+                dialog.dismiss();
+            } catch (NumberFormatException e) {
+                Toast.makeText(this, "Enter a valid hex color like FF8800", Toast.LENGTH_SHORT).show();
+            }
+        });
+        customRow.addView(hexInput);
+        customRow.addView(applyHex);
+        list.addView(customRow);
+
+        dialog.show();
+    }
+
+    private static int contrastingTextColor(int backgroundColor) {
+        double luminance = (0.299 * Color.red(backgroundColor) + 0.587 * Color.green(backgroundColor) + 0.114 * Color.blue(backgroundColor)) / 255.0;
+        return luminance > 0.6 ? Color.BLACK : Color.WHITE;
     }
 
     /** A label + Spinner row, persisting the selected option's index -- same shape as {@link #addIntEditText}/

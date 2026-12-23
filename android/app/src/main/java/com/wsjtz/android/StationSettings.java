@@ -161,6 +161,15 @@ final class StationSettings {
         return prefs(context);
     }
 
+    /** Settings/Colors' per-row foreground/background color pickers ({@link HighlightCategories}) -- a plain opaque ARGB int, 0 meaning "no color/none". */
+    static int color(Context context, String key, int defaultColor) {
+        return prefs(context).getInt(key, defaultColor);
+    }
+
+    static void setColor(Context context, String key, int color) {
+        prefs(context).edit().putInt(key, color).apply();
+    }
+
     static String myCall(Context context) {
         return prefs(context).getString(KEY_MY_CALL, "");
     }
@@ -373,11 +382,11 @@ final class StationSettings {
         prefs(context).edit().putBoolean(KEY_FILTERING_ENABLED, value).apply();
     }
 
-    private static boolean filterFlag(Context context, String key, boolean defaultValue) {
+    private static boolean flag(Context context, String key, boolean defaultValue) {
         return prefs(context).getBoolean(key, defaultValue);
     }
 
-    private static void setFilterFlag(Context context, String key, boolean value) {
+    private static void setFlag(Context context, String key, boolean value) {
         prefs(context).edit().putBoolean(key, value).apply();
     }
 
@@ -385,53 +394,127 @@ final class StationSettings {
      * all default false) and "Continents" (filter_c_EU etc., all default true) and "LOTW Only"
      * (filter_LOTW, default false; see MainActivity's own note -- this port has no real LOTW user
      * list yet, so this setting is persisted but not actually applied). */
-    static boolean filterNewCall(Context context) { return filterFlag(context, "filter_new_call", false); }
-    static void setFilterNewCall(Context context, boolean v) { setFilterFlag(context, "filter_new_call", v); }
-    static boolean filterNewCallOnBand(Context context) { return filterFlag(context, "filter_new_call_band", false); }
-    static void setFilterNewCallOnBand(Context context, boolean v) { setFilterFlag(context, "filter_new_call_band", v); }
+    static boolean filterNewCall(Context context) { return flag(context, "filter_new_call", false); }
+    static void setFilterNewCall(Context context, boolean v) { setFlag(context, "filter_new_call", v); }
+    static boolean filterNewCallOnBand(Context context) { return flag(context, "filter_new_call_band", false); }
+    static void setFilterNewCallOnBand(Context context, boolean v) { setFlag(context, "filter_new_call_band", v); }
 
-    static boolean filterNewCountry(Context context) { return filterFlag(context, "filter_new_country", false); }
-    static void setFilterNewCountry(Context context, boolean v) { setFilterFlag(context, "filter_new_country", v); }
-    static boolean filterNewCountryOnBand(Context context) { return filterFlag(context, "filter_new_country_band", false); }
-    static void setFilterNewCountryOnBand(Context context, boolean v) { setFilterFlag(context, "filter_new_country_band", v); }
+    static boolean filterNewCountry(Context context) { return flag(context, "filter_new_country", false); }
+    static void setFilterNewCountry(Context context, boolean v) { setFlag(context, "filter_new_country", v); }
+    static boolean filterNewCountryOnBand(Context context) { return flag(context, "filter_new_country_band", false); }
+    static void setFilterNewCountryOnBand(Context context, boolean v) { setFlag(context, "filter_new_country_band", v); }
 
-    static boolean filterNewGrid(Context context) { return filterFlag(context, "filter_new_grid", false); }
-    static void setFilterNewGrid(Context context, boolean v) { setFilterFlag(context, "filter_new_grid", v); }
-    static boolean filterNewGridOnBand(Context context) { return filterFlag(context, "filter_new_grid_band", false); }
-    static void setFilterNewGridOnBand(Context context, boolean v) { setFilterFlag(context, "filter_new_grid_band", v); }
+    static boolean filterNewGrid(Context context) { return flag(context, "filter_new_grid", false); }
+    static void setFilterNewGrid(Context context, boolean v) { setFlag(context, "filter_new_grid", v); }
+    static boolean filterNewGridOnBand(Context context) { return flag(context, "filter_new_grid_band", false); }
+    static void setFilterNewGridOnBand(Context context, boolean v) { setFlag(context, "filter_new_grid_band", v); }
 
-    static boolean filterNewContinent(Context context) { return filterFlag(context, "filter_new_continent", false); }
-    static void setFilterNewContinent(Context context, boolean v) { setFilterFlag(context, "filter_new_continent", v); }
-    static boolean filterNewContinentOnBand(Context context) { return filterFlag(context, "filter_new_continent_band", false); }
-    static void setFilterNewContinentOnBand(Context context, boolean v) { setFilterFlag(context, "filter_new_continent_band", v); }
+    static boolean filterNewContinent(Context context) { return flag(context, "filter_new_continent", false); }
+    static void setFilterNewContinent(Context context, boolean v) { setFlag(context, "filter_new_continent", v); }
+    static boolean filterNewContinentOnBand(Context context) { return flag(context, "filter_new_continent_band", false); }
+    static void setFilterNewContinentOnBand(Context context, boolean v) { setFlag(context, "filter_new_continent_band", v); }
 
-    static boolean filterNewCqZone(Context context) { return filterFlag(context, "filter_new_cqzone", false); }
-    static void setFilterNewCqZone(Context context, boolean v) { setFilterFlag(context, "filter_new_cqzone", v); }
-    static boolean filterNewCqZoneOnBand(Context context) { return filterFlag(context, "filter_new_cqzone_band", false); }
-    static void setFilterNewCqZoneOnBand(Context context, boolean v) { setFilterFlag(context, "filter_new_cqzone_band", v); }
+    static boolean filterNewCqZone(Context context) { return flag(context, "filter_new_cqzone", false); }
+    static void setFilterNewCqZone(Context context, boolean v) { setFlag(context, "filter_new_cqzone", v); }
+    static boolean filterNewCqZoneOnBand(Context context) { return flag(context, "filter_new_cqzone_band", false); }
+    static void setFilterNewCqZoneOnBand(Context context, boolean v) { setFlag(context, "filter_new_cqzone_band", v); }
 
-    static boolean filterNewItuZone(Context context) { return filterFlag(context, "filter_new_ituzone", false); }
-    static void setFilterNewItuZone(Context context, boolean v) { setFilterFlag(context, "filter_new_ituzone", v); }
-    static boolean filterNewItuZoneOnBand(Context context) { return filterFlag(context, "filter_new_ituzone_band", false); }
-    static void setFilterNewItuZoneOnBand(Context context, boolean v) { setFilterFlag(context, "filter_new_ituzone_band", v); }
+    static boolean filterNewItuZone(Context context) { return flag(context, "filter_new_ituzone", false); }
+    static void setFilterNewItuZone(Context context, boolean v) { setFlag(context, "filter_new_ituzone", v); }
+    static boolean filterNewItuZoneOnBand(Context context) { return flag(context, "filter_new_ituzone_band", false); }
+    static void setFilterNewItuZoneOnBand(Context context, boolean v) { setFlag(context, "filter_new_ituzone_band", v); }
 
-    static boolean filterContinentEu(Context context) { return filterFlag(context, "filter_c_eu", true); }
-    static void setFilterContinentEu(Context context, boolean v) { setFilterFlag(context, "filter_c_eu", v); }
-    static boolean filterContinentAf(Context context) { return filterFlag(context, "filter_c_af", true); }
-    static void setFilterContinentAf(Context context, boolean v) { setFilterFlag(context, "filter_c_af", v); }
-    static boolean filterContinentAs(Context context) { return filterFlag(context, "filter_c_as", true); }
-    static void setFilterContinentAs(Context context, boolean v) { setFilterFlag(context, "filter_c_as", v); }
-    static boolean filterContinentOc(Context context) { return filterFlag(context, "filter_c_oc", true); }
-    static void setFilterContinentOc(Context context, boolean v) { setFilterFlag(context, "filter_c_oc", v); }
-    static boolean filterContinentNa(Context context) { return filterFlag(context, "filter_c_na", true); }
-    static void setFilterContinentNa(Context context, boolean v) { setFilterFlag(context, "filter_c_na", v); }
-    static boolean filterContinentSa(Context context) { return filterFlag(context, "filter_c_sa", true); }
-    static void setFilterContinentSa(Context context, boolean v) { setFilterFlag(context, "filter_c_sa", v); }
-    static boolean filterContinentAn(Context context) { return filterFlag(context, "filter_c_an", true); }
-    static void setFilterContinentAn(Context context, boolean v) { setFilterFlag(context, "filter_c_an", v); }
+    static boolean filterContinentEu(Context context) { return flag(context, "filter_c_eu", true); }
+    static void setFilterContinentEu(Context context, boolean v) { setFlag(context, "filter_c_eu", v); }
+    static boolean filterContinentAf(Context context) { return flag(context, "filter_c_af", true); }
+    static void setFilterContinentAf(Context context, boolean v) { setFlag(context, "filter_c_af", v); }
+    static boolean filterContinentAs(Context context) { return flag(context, "filter_c_as", true); }
+    static void setFilterContinentAs(Context context, boolean v) { setFlag(context, "filter_c_as", v); }
+    static boolean filterContinentOc(Context context) { return flag(context, "filter_c_oc", true); }
+    static void setFilterContinentOc(Context context, boolean v) { setFlag(context, "filter_c_oc", v); }
+    static boolean filterContinentNa(Context context) { return flag(context, "filter_c_na", true); }
+    static void setFilterContinentNa(Context context, boolean v) { setFlag(context, "filter_c_na", v); }
+    static boolean filterContinentSa(Context context) { return flag(context, "filter_c_sa", true); }
+    static void setFilterContinentSa(Context context, boolean v) { setFlag(context, "filter_c_sa", v); }
+    static boolean filterContinentAn(Context context) { return flag(context, "filter_c_an", true); }
+    static void setFilterContinentAn(Context context, boolean v) { setFlag(context, "filter_c_an", v); }
 
-    static boolean filterLotwOnly(Context context) { return filterFlag(context, "filter_lotw_only", false); }
-    static void setFilterLotwOnly(Context context, boolean v) { setFilterFlag(context, "filter_lotw_only", v); }
+    static boolean filterLotwOnly(Context context) { return flag(context, "filter_lotw_only", false); }
+    static void setFilterLotwOnly(Context context, boolean v) { setFlag(context, "filter_lotw_only", v); }
+
+    /**
+     * Settings/Colors' highlighting checkboxes beyond the three pre-existing ones
+     * (highlightNewCall/highlightNewGrid/highlightWorkedB4 above, kept as this port originally
+     * shipped them). Defaults here match the real app's own DecodeHighlightingModel::defaults_
+     * table exactly (models/DecodeHighlightingModel.cpp): Continent/ContinentBand/CQZone/
+     * CQZoneBand/DXCC/DXCCBand/Tx default enabled; ITUZone/ITUZoneBand/GridBand/CallBand/LoTW
+     * default disabled.
+     */
+    static boolean highlightContinent(Context context) { return flag(context, "highlight_continent", true); }
+    static void setHighlightContinent(Context context, boolean v) { setFlag(context, "highlight_continent", v); }
+    static boolean highlightContinentOnBand(Context context) { return flag(context, "highlight_continent_band", true); }
+    static void setHighlightContinentOnBand(Context context, boolean v) { setFlag(context, "highlight_continent_band", v); }
+
+    static boolean highlightCqZone(Context context) { return flag(context, "highlight_cqzone", true); }
+    static void setHighlightCqZone(Context context, boolean v) { setFlag(context, "highlight_cqzone", v); }
+    static boolean highlightCqZoneOnBand(Context context) { return flag(context, "highlight_cqzone_band", true); }
+    static void setHighlightCqZoneOnBand(Context context, boolean v) { setFlag(context, "highlight_cqzone_band", v); }
+
+    static boolean highlightItuZone(Context context) { return flag(context, "highlight_ituzone", false); }
+    static void setHighlightItuZone(Context context, boolean v) { setFlag(context, "highlight_ituzone", v); }
+    static boolean highlightItuZoneOnBand(Context context) { return flag(context, "highlight_ituzone_band", false); }
+    static void setHighlightItuZoneOnBand(Context context, boolean v) { setFlag(context, "highlight_ituzone_band", v); }
+
+    static boolean highlightDxcc(Context context) { return flag(context, "highlight_dxcc", true); }
+    static void setHighlightDxcc(Context context, boolean v) { setFlag(context, "highlight_dxcc", v); }
+    static boolean highlightDxccOnBand(Context context) { return flag(context, "highlight_dxcc_band", true); }
+    static void setHighlightDxccOnBand(Context context, boolean v) { setFlag(context, "highlight_dxcc_band", v); }
+
+    static boolean highlightNewGridOnBand(Context context) { return flag(context, "highlight_new_grid_band", false); }
+    static void setHighlightNewGridOnBand(Context context, boolean v) { setFlag(context, "highlight_new_grid_band", v); }
+
+    static boolean highlightNewCallOnBand(Context context) { return flag(context, "highlight_new_call_band", false); }
+    static void setHighlightNewCallOnBand(Context context, boolean v) { setFlag(context, "highlight_new_call_band", v); }
+
+    static boolean highlightLotw(Context context) { return flag(context, "highlight_lotw", false); }
+    static void setHighlightLotw(Context context, boolean v) { setFlag(context, "highlight_lotw", v); }
+
+    static boolean highlightTransmitted(Context context) { return flag(context, "highlight_tx", true); }
+    static void setHighlightTransmitted(Context context, boolean v) { setFlag(context, "highlight_tx", v); }
+
+    /** Real app default: false (Configuration::highlight_by_mode_, "HighlightByMode" setting). */
+    static boolean highlightByMode(Context context) { return flag(context, "highlight_by_mode", false); }
+    static void setHighlightByMode(Context context, boolean v) { setFlag(context, "highlight_by_mode", v); }
+
+    /** Real app default: false (Configuration::highlight_only_fields_, "OnlyFields" setting). */
+    static boolean onlyGridFieldsSought(Context context) { return flag(context, "only_grid_fields_sought", false); }
+    static void setOnlyGridFieldsSought(Context context, boolean v) { setFlag(context, "only_grid_fields_sought", v); }
+
+    /** Real app default: false (Configuration::include_WAE_entities_, "IncludeWAEEntities" setting). */
+    static boolean includeWaeEntities(Context context) { return flag(context, "include_wae_entities", false); }
+    static void setIncludeWaeEntities(Context context, boolean v) { setFlag(context, "include_wae_entities", v); }
+
+    /**
+     * Settings/Colors' Logbook of the World section (real app: Configuration's
+     * lotw_users_url_/lotw_users_age_days_). Default uses https (ARRL serves the identical file
+     * over TLS) rather than the real app's plain http URL: Android blocks cleartext HTTP by
+     * default since API 28, and this port's targetSdk is well past that.
+     */
+    static String lotwCsvUrl(Context context) {
+        return prefs(context).getString("lotw_csv_url", "https://lotw.arrl.org/lotw-user-activity.csv");
+    }
+
+    static void setLotwCsvUrl(Context context, String url) {
+        prefs(context).edit().putString("lotw_csv_url", url).apply();
+    }
+
+    static int lotwAgeConstraintDays(Context context) {
+        return prefs(context).getInt("lotw_age_days", 365);
+    }
+
+    static void setLotwAgeConstraintDays(Context context, int days) {
+        prefs(context).edit().putInt("lotw_age_days", days).apply();
+    }
 
     /** Real app default: false (Configuration::monitor_off_at_startup_, "MonitorOFF" setting) -- Monitor auto-starts unless this is checked. */
     static boolean monitorOffAtStartup(Context context) {
@@ -622,7 +705,28 @@ final class StationSettings {
                 .putBoolean(KEY_HIGHLIGHT_MY_CALL, true)
                 .putBoolean(KEY_HIGHLIGHT_CQ, true)
                 .putBoolean(KEY_HIGHLIGHT_73, false)
+                .putBoolean("highlight_continent", true)
+                .putBoolean("highlight_continent_band", true)
+                .putBoolean("highlight_cqzone", true)
+                .putBoolean("highlight_cqzone_band", true)
+                .putBoolean("highlight_ituzone", false)
+                .putBoolean("highlight_ituzone_band", false)
+                .putBoolean("highlight_dxcc", true)
+                .putBoolean("highlight_dxcc_band", true)
+                .putBoolean("highlight_new_grid_band", false)
+                .putBoolean("highlight_new_call_band", false)
+                .putBoolean("highlight_lotw", false)
+                .putBoolean("highlight_tx", true)
+                .putBoolean("highlight_by_mode", false)
+                .putBoolean("only_grid_fields_sought", false)
+                .putBoolean("include_wae_entities", false)
                 .apply();
+        SharedPreferences.Editor editor = prefs(context).edit();
+        for (HighlightCategories.Category category : HighlightCategories.ALL) {
+            editor.remove("highlight_" + category.key + "_bg");
+            editor.remove("highlight_" + category.key + "_fg");
+        }
+        editor.apply();
     }
 
     /** {@code RIG_PROTOCOL_NONE}/{@code RIG_PROTOCOL_YAESU_FT817}/{@code RIG_PROTOCOL_KENWOOD}. */

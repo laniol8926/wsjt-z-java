@@ -44,11 +44,13 @@ final class AdifLog {
         final String call;
         final String grid;
         final String band;
+        final String mode;
 
-        Qso(String call, String grid, String band) {
+        Qso(String call, String grid, String band, String mode) {
             this.call = call;
             this.grid = grid;
             this.band = band;
+            this.mode = mode;
         }
     }
 
@@ -82,6 +84,7 @@ final class AdifLog {
     // without ever re-querying by name.
     private static final String PREFS_NAME = "adif_log";
     private static final String KEY_URI = "uri";
+    private static final String KEY_LINKED_URI = "linked_uri";
 
     private AdifLog() {}
 
@@ -92,6 +95,73 @@ final class AdifLog {
 
     private static void rememberUri(Context context, Uri uri) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_URI, uri.toString()).apply();
+    }
+
+    /**
+     * Settings/Reporting's "Link external log file...": an ongoing read+write link to a real
+     * wsjtx_log.adi the user picked (e.g. the actual desktop WSJT-Z log, synced/copied into this
+     * same Downloads folder) -- once set, every read/append/replace below goes straight to that
+     * file instead of this app's own separately-named MediaStore row, so this app and the desktop
+     * app share one single log rather than keeping two that silently diverge.
+     */
+    static Uri linkedUri(Context context) {
+        String stored = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_LINKED_URI, null);
+        return stored == null ? null : Uri.parse(stored);
+    }
+
+    static void setLinkedFile(Context context, Uri uri) {
+        context.getContentResolver().takePersistableUriPermission(uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_LINKED_URI, uri.toString()).apply();
+    }
+
+    static void clearLinkedFile(Context context) {
+        Uri uri = linkedUri(context);
+        if (uri != null) {
+            try {
+                context.getContentResolver().releasePersistableUriPermission(uri,
+                        android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            } catch (SecurityException e) {
+                // Already released (e.g. the file was deleted) -- fine, we're clearing the pref either way.
+            }
+        }
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().remove(KEY_LINKED_URI).apply();
+    }
+
+    /** Human-readable label for Settings/Reporting's log-file row, reflecting whichever location is actually active. */
+    static String currentLocationLabel(Context context) {
+        Uri linked = linkedUri(context);
+        if (linked != null) {
+            String name = queryDisplayName(context, linked);
+            return "Linked file: " + (name != null ? name : linked.toString());
+        }
+        return DISPLAY_LOCATION;
+    }
+
+    private static boolean isEmptyOrMissing(Context context, Uri uri) {
+        try (Cursor cursor = context.getContentResolver().query(uri, null, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE);
+                return index < 0 || cursor.isNull(index) || cursor.getLong(index) == 0L;
+            }
+        } catch (RuntimeException e) {
+            // Fall through: treat an unqueryable uri as needing a header, same as "missing".
+        }
+        return true;
+    }
+
+    private static String queryDisplayName(Context context, Uri uri) {
+        try (Cursor cursor = context.getContentResolver().query(uri, null, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) {
+                    return cursor.getString(index);
+                }
+            }
+        } catch (RuntimeException e) {
+            // Fall through to the raw uri string.
+        }
+        return null;
     }
 
     static List<Qso> readAll(Context context) {
@@ -109,7 +179,8 @@ final class AdifLog {
             if (call != null && !call.isEmpty()) {
                 qsos.add(new Qso(call.toUpperCase(Locale.US),
                         fields.getOrDefault("gridsquare", "").toUpperCase(Locale.US),
-                        fields.getOrDefault("band", "").toLowerCase(Locale.US)));
+                        fields.getOrDefault("band", "").toLowerCase(Locale.US),
+                        fields.getOrDefault("mode", "").toUpperCase(Locale.US)));
             }
         }
         return qsos;
@@ -205,6 +276,14 @@ final class AdifLog {
     // --- Storage backend: MediaStore (API 29+) or a plain File (API 24-28) ---
 
     private static byte[] readAllBytes(Context context) {
+        Uri linked = linkedUri(context);
+        if (linked != null) {
+            try (InputStream in = context.getContentResolver().openInputStream(linked)) {
+                return in == null ? null : readAllBytes(in);
+            } catch (IOException e) {
+                return null;
+            }
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             Uri remembered = rememberedUri(context);
             if (remembered != null) {
@@ -240,6 +319,23 @@ final class AdifLog {
     }
 
     private static void appendRaw(Context context, byte[] recordBytes) {
+        Uri linked = linkedUri(context);
+        if (linked != null) {
+            ContentResolver resolver = context.getContentResolver();
+            boolean needsHeader = isEmptyOrMissing(context, linked);
+            try (OutputStream out = resolver.openOutputStream(linked, "wa")) {
+                if (out == null) {
+                    throw new IOException("Could not open " + linked);
+                }
+                if (needsHeader) {
+                    out.write(header());
+                }
+                out.write(recordBytes);
+            } catch (IOException e) {
+                throw new RuntimeException("Failed to write " + linked, e);
+            }
+            return;
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ContentResolver resolver = context.getContentResolver();
             Uri uri = rememberedUri(context);
@@ -286,6 +382,16 @@ final class AdifLog {
 
     /** Replaces the file wholesale (Import existing log...). */
     private static void writeRaw(Context context, byte[] bytes) throws IOException {
+        Uri linked = linkedUri(context);
+        if (linked != null) {
+            try (OutputStream out = context.getContentResolver().openOutputStream(linked, "w")) {
+                if (out == null) {
+                    throw new IOException("Could not open " + linked);
+                }
+                out.write(bytes);
+            }
+            return;
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             ContentResolver resolver = context.getContentResolver();
             Uri uri = rememberedUri(context);

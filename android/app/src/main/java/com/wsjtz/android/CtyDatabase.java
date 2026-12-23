@@ -1,15 +1,24 @@
 package com.wsjtz.android;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 /**
@@ -90,12 +99,80 @@ final class CtyDatabase {
         return result;
     }
 
+    /** Settings/Colors' "Download Latest CTY.dat" writes here -- real app: Configuration's dataPath/cty.dat. */
+    private static File downloadedFile(Context context) {
+        return new File(context.getApplicationContext().getFilesDir(), "cty.dat");
+    }
+
     private CtyDatabase(Context context) {
-        try (InputStream in = context.getAssets().open("cty.dat")) {
+        File downloaded = downloadedFile(context);
+        try (InputStream in = downloaded.exists() ? new FileInputStream(downloaded) : context.getAssets().open("cty.dat")) {
             load(in);
         } catch (IOException e) {
             throw new RuntimeException("Failed to load cty.dat", e);
         }
+    }
+
+    /** Settings/Colors' "CTY File Version" label -- real app: AD1CCty::reload's lookup("VERSION").entity_name. */
+    String version() {
+        String name = lookup("VERSION").entityName;
+        return name.isEmpty() ? "Unknown" : name;
+    }
+
+    /**
+     * Settings/Colors' "Download Latest CTY.dat" button -- real app downloads the same
+     * AD1C bigcty file from http://www.country-files.com/bigcty/cty.dat (Configuration.cpp's
+     * on_CTY_download_button_clicked), overwriting its local copy. Runs on a background thread;
+     * callbacks run on the main thread. On success, the in-memory singleton is dropped so the
+     * next {@link #get} re-parses the freshly downloaded file.
+     *
+     * <p>Uses https (the site serves the identical file over TLS) rather than the real app's
+     * plain http URL: Android blocks cleartext HTTP by default since API 28, and this port's
+     * targetSdk is well past that.
+     */
+    static void downloadLatest(Context context, Runnable onSuccess, java.util.function.Consumer<String> onError) {
+        Context appContext = context.getApplicationContext();
+        Handler mainHandler = new Handler(Looper.getMainLooper());
+        Executors.newSingleThreadExecutor().execute(() -> {
+            File target = downloadedFile(appContext);
+            File tempFile = new File(appContext.getFilesDir(), "cty.dat.tmp");
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL("https://www.country-files.com/bigcty/cty.dat").openConnection();
+                connection.setConnectTimeout(15_000);
+                connection.setReadTimeout(15_000);
+                int status = connection.getResponseCode();
+                if (status != HttpURLConnection.HTTP_OK) {
+                    throw new IOException("HTTP " + status);
+                }
+                try (InputStream in = connection.getInputStream();
+                     OutputStream out = new FileOutputStream(tempFile)) {
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = in.read(buffer)) >= 0) {
+                        out.write(buffer, 0, read);
+                    }
+                }
+                // Parse before replacing the live file, so a corrupt download never clobbers a working one.
+                try (InputStream verify = new FileInputStream(tempFile)) {
+                    new CtyDatabase(verify);
+                }
+                if (!tempFile.renameTo(target)) {
+                    throw new IOException("Could not replace " + target);
+                }
+                synchronized (CtyDatabase.class) {
+                    instance = null;
+                }
+                mainHandler.post(onSuccess);
+            } catch (Exception e) {
+                tempFile.delete();
+                mainHandler.post(() -> onError.accept(String.valueOf(e.getMessage())));
+            } finally {
+                if (connection != null) {
+                    connection.disconnect();
+                }
+            }
+        });
     }
 
     /** For plain-JVM unit tests: parses any cty.dat-formatted stream without needing an Android Context. */
@@ -151,7 +228,7 @@ final class CtyDatabase {
                     raw = raw.substring(1);
                 }
                 String key = OVERRIDE_SUFFIX.matcher(raw).replaceAll("");
-                if (key.isEmpty() || "VERSION".equals(key)) {
+                if (key.isEmpty()) {
                     continue;
                 }
                 prefixes.putIfAbsent(key, new Prefix(entity, exact));

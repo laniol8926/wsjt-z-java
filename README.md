@@ -3113,6 +3113,96 @@ immediately cleared the tag on the next render -- confirming the whole
 pipeline (CtyDatabase continent lookup -> `isFiltered` -> re-render)
 works end to end, not just against unit fixtures.
 
+### Phase 19 continued -- the real Colors tab (every highlight category, LoTW validation, CTY download, a shared ADIF log, and per-category colors)
+
+Asked to "enable 'all' options in the Colors configuration, including
+Rescan ADIF Log and CTY file download" against a screenshot of the real
+desktop Settings -> Colors tab. Every previously-disabled placeholder
+on that tab is now real.
+
+**Real app semantics researched from source**
+(`models/DecodeHighlightingModel.cpp`'s `defaults_` table,
+`widgets/displaytext.cpp`'s `set_colours`/`appendWorkedB4`/
+`displayDecodedText`, `logbook/WorkedBefore.cpp`, `logbook/logbook.cpp`'s
+`LogBook::match`, `Network/LotWUsers.cpp`, `logbook/AD1CCty.cpp`,
+`Configuration.cpp`'s CTY download handler): a fixed priority order
+(Continent > Continent-on-Band > CQ Zone > ... > DXCC > ... > Grid >
+... > Call > ... > LoTW > Worked B4, CQ-in-message as the fallback when
+nothing else matched, My Call unconditionally overriding everything
+last); LoTW User is the one category that sets only a foreground color
+by default, meant to layer over another category's background rather
+than replace it; "Highlight by Mode" substitutes an empty string for
+the mode when off (meaning "ignore mode" in every worked-before
+comparison); "Only grid Fields sought" relaxes grid matching from the
+full 4-character square down to its leading 2-letter field; "Include
+extra WAE entities" is purely cosmetic string-collapsing on the DXCC
+label (`Sicily` -> `Italy`, etc. when off). The LoTW CSV is
+`callsign,yyyy-MM-dd,<ignored>` with no header; a user counts as "LoTW"
+only if their most recent upload is within the configured age
+constraint. The CTY file's version string is itself just another
+exact-prefix entity named `VERSION` inside `cty.dat`.
+
+**Data layer**: `AdifLog.Qso` gained a `mode` field. `WorkedIndex` was
+rewritten from a `Set`-based design (fine for the Filtering tab's
+simpler all-or-nothing checks) to a linear scan over `Entry` records,
+needed to support mode/band/only-grid-fields combinations the old sets
+couldn't express. New `CtyDatabase.downloadLatest()` fetches
+`cty.dat` over https (country-files.com also serves the identical file
+over TLS; the real app's own URL is plain http, which Android blocks
+by default since API 28) to a private file, **verifies it actually
+parses before replacing the live copy** (a corrupted download can
+never clobber a working `cty.dat`), then drops the in-memory singleton
+so the next lookup re-parses it. New `LotwUsers` class downloads/
+parses/caches the ARRL CSV the same way (https, not the real app's
+http), with `isRecentUser(call, ageDays)`. Both download paths run on a
+background thread with callbacks posted back to the main thread.
+
+**A shared ADIF log**: this app already read/wrote its own
+`Downloads/wsjtx_log_android.adi`, deliberately not the real app's own
+`wsjtx_log.adi` name, since Android's scoped storage silently renames a
+second same-named file the instant one already exists in the same
+folder -- which made it impossible for this app to ever safely use the
+exact same log the desktop app writes. Once the user had a real desktop
+`wsjtx_log.adi` landing in the same Downloads folder (via an external
+sync), that became the actual goal: one shared log, not two that
+silently diverge. New "Link external log file..." (Settings/Reporting)
+uses `ACTION_OPEN_DOCUMENT` to let the user pick that exact file once,
+takes a *persistable* read+write URI permission on it, and remembers it
+-- every future read/append/import then goes straight to that file
+instead of this app's own separate copy, with "Unlink" to go back.
+Verified live: linked to a real 390 KB desktop log already sitting in
+Downloads, then Rescan ADIF Log immediately found all 494 of its real
+QSOs (versus 0 from this app's own previously-empty log).
+
+**Per-category foreground/background colors**: the real Colors tab
+isn't just checkboxes -- every row carries its own customizable
+foreground and background color (`~/colors.png`'s `[f/g unset]`/`[b/g
+unset]` suffixes). New `HighlightCategories` holds all 18 categories
+(the 17 Colors-tab rows plus "Highlight current DX", a General-tab
+checkbox whose color is customizable here too for consistency) each
+with a key, label, and the real app's own default bg/fg (0 = "no
+color", matching the real app's "unset"). `StationSettings.color`/
+`setColor` persist a plain opaque ARGB int per key. `MainActivity`'s
+render cascade now looks up each winning category's bg/fg through
+`HighlightCategories` instead of a hardcoded constant, so every
+category -- the match cascade, the CQ/DX/My-Call overrides, and the
+separate Transmitted-message span in the Rx Frequency window -- is
+independently recolorable. `SettingsActivity` gets a "Set BG.../Set
+FG..." button pair under every checkbox, each opening a preset-palette-
+plus-custom-hex picker dialog (no color-wheel widget in this
+minimal-dependency app, but every real-app default color plus "None"
+is one tap away, and any exact hex is reachable via the custom-entry
+row). Reset Highlighting now also clears every per-category color back
+to its default, not just the enable checkboxes.
+
+**Verified live**: every checkbox renders with the real app's own
+confirmed defaults (Continent/CQ Zone/DXCC/Call on, ITU Zone/Grid-on-
+Band/Call-on-Band/LoTW off, etc.); Rescan ADIF Log, Fetch Now (LoTW),
+and Download Latest CTY.dat all run and report real results against
+live network/file-system state (not mocked); the color picker opens,
+shows the current color checked, and a newly-picked color persists and
+re-renders the row's `[bg: ...] [fg: ...]` status immediately.
+
 ## Building
 
 ```

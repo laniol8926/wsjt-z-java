@@ -1,35 +1,48 @@
 package com.wsjtz.android;
 
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 /**
- * Backs the main screen's Filtering tab (New/New-on-band/Continents criteria): everything ever
- * worked (any band) plus the same broken out per-band, built from the ADIF log
+ * Backs both the main screen's Filtering tab (New/New-on-band/Continents criteria) and the
+ * Colors tab's New Call/New Grid/New DXCC/.../Worked B4 highlighting, built from the ADIF log
  * ({@link AdifLog#readAll}) exactly like {@code MainActivity}'s own pre-existing
  * workedCalls/workedGrids/workedCountries sets (which still separately drive the Colors tab's
- * highlighting -- this is additional, not a replacement). Real app: logbook/logbook.cpp's
- * {@code LogBook::match}, called once with no band (all-time) and once with the current band;
- * mode is deliberately never part of the match here, same as the real app's own default
- * ({@code config_->highlight_by_mode()} off) -- this port has no such setting, so a QSO in any
- * mode counts as "worked" for every mode.
+ * older, simpler New Call/New Grid/Worked B4 checkboxes -- this is additional, not a
+ * replacement). Real app: logbook/logbook.cpp's {@code LogBook::match}, backed by
+ * logbook/WorkedBefore.cpp's per-entry (call, grid, band, mode, country, continent, CQ zone,
+ * ITU zone) set, called once with no band (all-time) and once with the current band; mode is
+ * only ever considered when "Highlight by Mode" is on (an empty {@code mode} argument to
+ * {@link #match} means "ignore mode", matching the real app's
+ * {@code highlight_by_mode() ? mode : QString{}} substitution). A plain linear scan over every
+ * logged QSO (not a set-per-field index like the real app's boost::multi_index) -- simpler, and
+ * plenty fast for how many QSOs a phone's own log will ever realistically hold.
  */
 final class WorkedIndex {
-    private final Set<String> calls = new HashSet<>();
-    private final Set<String> grids = new HashSet<>();
-    private final Set<String> countries = new HashSet<>();
-    private final Set<String> continents = new HashSet<>();
-    private final Set<Integer> cqZones = new HashSet<>();
-    private final Set<Integer> ituZones = new HashSet<>();
+    private static final class Entry {
+        final String call;
+        final String grid;
+        final String band;
+        final String mode;
+        final String country;
+        final String continent;
+        final int cqZone;
+        final int ituZone;
 
-    private final Map<String, Set<String>> callsByBand = new HashMap<>();
-    private final Map<String, Set<String>> gridsByBand = new HashMap<>();
-    private final Map<String, Set<String>> countriesByBand = new HashMap<>();
-    private final Map<String, Set<String>> continentsByBand = new HashMap<>();
-    private final Map<String, Set<Integer>> cqZonesByBand = new HashMap<>();
-    private final Map<String, Set<Integer>> ituZonesByBand = new HashMap<>();
+        Entry(String call, String grid, String band, String mode, String country, String continent, int cqZone, int ituZone) {
+            this.call = call;
+            this.grid = grid;
+            this.band = band;
+            this.mode = mode;
+            this.country = country;
+            this.continent = continent;
+            this.cqZone = cqZone;
+            this.ituZone = ituZone;
+        }
+    }
+
+    private final List<Entry> entries = new ArrayList<>();
 
     static final class Match {
         final boolean callB4;
@@ -64,72 +77,84 @@ final class WorkedIndex {
     }
 
     void clear() {
-        calls.clear();
-        grids.clear();
-        countries.clear();
-        continents.clear();
-        cqZones.clear();
-        ituZones.clear();
-        callsByBand.clear();
-        gridsByBand.clear();
-        countriesByBand.clear();
-        continentsByBand.clear();
-        cqZonesByBand.clear();
-        ituZonesByBand.clear();
+        entries.clear();
     }
 
-    /** One ADIF log entry's worth of "worked" state -- {@code band} may be empty (unknown/old entry; just skips the per-band side). */
-    void add(String call, String grid, CtyDatabase.Record record, String band) {
-        calls.add(call);
-        addTo(callsByBand, band, call);
-        if (!grid.isEmpty()) {
-            grids.add(grid);
-            addTo(gridsByBand, band, grid);
-        }
-        // Real app (LogBook::match): an unknown entity never counts as a new country/continent/
-        // zone ("we don't want to flag unknown entities") -- simplest way to get that here is to
-        // just never add anything for one, so match() below naturally finds no entry either.
-        if (!record.entityName.isEmpty()) {
-            countries.add(record.entityName);
-            addTo(countriesByBand, band, record.entityName);
-        }
-        if (!record.continent.isEmpty()) {
-            continents.add(record.continent);
-            addTo(continentsByBand, band, record.continent);
-        }
-        if (record.cqZone > 0) {
-            cqZones.add(record.cqZone);
-            addTo(cqZonesByBand, band, record.cqZone);
-        }
-        if (record.ituZone > 0) {
-            ituZones.add(record.ituZone);
-            addTo(ituZonesByBand, band, record.ituZone);
-        }
+    /** One ADIF log entry's worth of "worked" state. {@code band}/{@code mode} may be empty (older entries). */
+    void add(String call, String grid, CtyDatabase.Record record, String band, String mode) {
+        entries.add(new Entry(call.toUpperCase(Locale.US), grid.toUpperCase(Locale.US),
+                band.toUpperCase(Locale.US), mode.toUpperCase(Locale.US),
+                record.entityName, record.continent, record.cqZone, record.ituZone));
     }
 
-    Match match(String call, String grid, CtyDatabase.Record record, String band) {
+    /**
+     * @param mode          current QSO mode to require a match on, or "" to ignore mode entirely
+     *                      (Settings/Colors' "Highlight by Mode" checkbox off, the real default).
+     * @param onlyGridFields Settings/Colors' "Only grid Fields sought": when true, two grids match
+     *                      on their leading 2-letter Maidenhead field (e.g. EN37/EN41), not the
+     *                      full 4-character square.
+     */
+    Match match(String call, String grid, CtyDatabase.Record record, String band, String mode, boolean onlyGridFields) {
+        String upperCall = call.toUpperCase(Locale.US);
+        String upperGrid = grid.toUpperCase(Locale.US);
+        String upperBand = band.toUpperCase(Locale.US);
+        String upperMode = mode.toUpperCase(Locale.US);
+        String gridKey = onlyGridFields ? fieldOf(upperGrid) : upperGrid;
         boolean unknownEntity = record.entityName.isEmpty();
-        return new Match(
-                calls.contains(call), containsFor(callsByBand, band, call),
-                unknownEntity || countries.contains(record.entityName), unknownEntity || containsFor(countriesByBand, band, record.entityName),
-                grids.contains(grid), containsFor(gridsByBand, band, grid),
-                unknownEntity || continents.contains(record.continent), unknownEntity || containsFor(continentsByBand, band, record.continent),
-                unknownEntity || cqZones.contains(record.cqZone), unknownEntity || containsFor(cqZonesByBand, band, record.cqZone),
-                unknownEntity || ituZones.contains(record.ituZone), unknownEntity || containsFor(ituZonesByBand, band, record.ituZone));
+
+        boolean callB4 = false, callB4onBand = false;
+        boolean countryB4 = false, countryB4onBand = false;
+        boolean gridB4 = false, gridB4onBand = false;
+        boolean continentB4 = false, continentB4onBand = false;
+        boolean cqZoneB4 = false, cqZoneB4onBand = false;
+        boolean ituZoneB4 = false, ituZoneB4onBand = false;
+
+        for (Entry e : entries) {
+            if (!upperMode.isEmpty() && !upperMode.equals(e.mode)) {
+                continue;
+            }
+            boolean onBand = !upperBand.isEmpty() && upperBand.equals(e.band);
+            if (upperCall.equals(e.call)) {
+                callB4 = true;
+                if (onBand) callB4onBand = true;
+            }
+            if (!unknownEntity && record.entityName.equals(e.country)) {
+                countryB4 = true;
+                if (onBand) countryB4onBand = true;
+            }
+            if (!upperGrid.isEmpty() && !e.grid.isEmpty()
+                    && gridKey.equals(onlyGridFields ? fieldOf(e.grid) : e.grid)) {
+                gridB4 = true;
+                if (onBand) gridB4onBand = true;
+            }
+            if (!unknownEntity && !record.continent.isEmpty() && record.continent.equals(e.continent)) {
+                continentB4 = true;
+                if (onBand) continentB4onBand = true;
+            }
+            if (!unknownEntity && record.cqZone > 0 && record.cqZone == e.cqZone) {
+                cqZoneB4 = true;
+                if (onBand) cqZoneB4onBand = true;
+            }
+            if (!unknownEntity && record.ituZone > 0 && record.ituZone == e.ituZone) {
+                ituZoneB4 = true;
+                if (onBand) ituZoneB4onBand = true;
+            }
+        }
+
+        // Real app (LogBook::match): "we don't want to flag unknown entities" -- an unrecognized
+        // callsign's country/continent/zone are all treated as already-worked.
+        if (unknownEntity) {
+            countryB4 = countryB4onBand = true;
+            continentB4 = continentB4onBand = true;
+            cqZoneB4 = cqZoneB4onBand = true;
+            ituZoneB4 = ituZoneB4onBand = true;
+        }
+
+        return new Match(callB4, callB4onBand, countryB4, countryB4onBand, gridB4, gridB4onBand,
+                continentB4, continentB4onBand, cqZoneB4, cqZoneB4onBand, ituZoneB4, ituZoneB4onBand);
     }
 
-    private static <T> void addTo(Map<String, Set<T>> byBand, String band, T value) {
-        if (band.isEmpty()) {
-            return;
-        }
-        byBand.computeIfAbsent(band, b -> new HashSet<>()).add(value);
-    }
-
-    private static <T> boolean containsFor(Map<String, Set<T>> byBand, String band, T value) {
-        if (band.isEmpty()) {
-            return false;
-        }
-        Set<T> set = byBand.get(band);
-        return set != null && set.contains(value);
+    private static String fieldOf(String grid) {
+        return grid.length() >= 2 ? grid.substring(0, 2) : grid;
     }
 }

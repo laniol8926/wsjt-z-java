@@ -14,9 +14,11 @@ import android.os.Looper;
 import android.text.Editable;
 import android.text.Layout;
 import android.text.Spannable;
+import android.text.SpannableString;
 import android.text.SpannableStringBuilder;
 import android.text.TextWatcher;
 import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
 import android.view.GestureDetector;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
@@ -84,12 +86,18 @@ public final class MainActivity extends AppCompatActivity {
         "CALL MYCALL RRR", "CALL MYCALL 73"
     };
     private static final Pattern GRID_TOKEN = Pattern.compile("^[A-Ra-r]{2}[0-9]{2}([A-Xa-x]{2})?$");
-    private static final int COLOR_NEW_CALL = 0xFFC8E6C9; // light green
-    private static final int COLOR_NEW_GRID = 0xFFFFF9C4; // light yellow
-    private static final int COLOR_WORKED_B4 = 0xFFE0E0E0; // light gray
-    private static final int COLOR_CQ = 0xFFB3E5FC; // light blue -- real app default is Highlight::CQ
-    private static final int COLOR_DX = 0xFFFFE0B2; // light orange -- real app default is Highlight::DXcall
-    private static final int COLOR_MY_CALL = 0xFFFFCDD2; // light red -- real app default is Highlight::MyCall, and always wins (see renderDecodeList)
+
+    /** Settings/Colors' per-row background color, honoring a user override or else the category's own default; null means "no color" (explicit None, or an un-set LoTW-style default). */
+    private Integer categoryBg(HighlightCategories.Category category) {
+        int v = StationSettings.color(this, "highlight_" + category.key + "_bg", category.defaultBg);
+        return v == 0 ? null : v;
+    }
+
+    /** Settings/Colors' per-row foreground color -- see {@link #categoryBg}. */
+    private Integer categoryFg(HighlightCategories.Category category) {
+        int v = StationSettings.color(this, "highlight_" + category.key + "_fg", category.defaultFg);
+        return v == 0 ? null : v;
+    }
 
     private TextView bandActivityText;
     private TextView rxFrequencyText;
@@ -156,6 +164,7 @@ public final class MainActivity extends AppCompatActivity {
     // index than the three sets above, with per-band breakdowns and continent/zone tracking.
     private final WorkedIndex workedIndex = new WorkedIndex();
     private CtyDatabase ctyDatabase;
+    private LotwUsers lotwUsers;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -794,8 +803,13 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void refreshWorkedIndex() {
-        if (ctyDatabase == null) {
-            ctyDatabase = CtyDatabase.get(this);
+        // Always re-fetch (not just lazily once): Settings/Colors' "Download Latest CTY.dat" drops
+        // CtyDatabase's own singleton after a successful download so the next get() re-parses the
+        // fresh file -- onResume (which calls this) is exactly when a just-downloaded file needs
+        // to actually take effect in an already-running session.
+        ctyDatabase = CtyDatabase.get(this);
+        if (lotwUsers == null) {
+            lotwUsers = LotwUsers.get(this);
         }
         workedCalls.clear();
         workedGrids.clear();
@@ -810,7 +824,7 @@ public final class MainActivity extends AppCompatActivity {
             if (!record.entityName.isEmpty()) {
                 workedCountries.add(record.entityName);
             }
-            workedIndex.add(qso.call, qso.grid, record, qso.band);
+            workedIndex.add(qso.call, qso.grid, record, qso.band, qso.mode);
         }
     }
 
@@ -1103,7 +1117,22 @@ public final class MainActivity extends AppCompatActivity {
         boolean miles = StationSettings.miles(this);
         boolean showDxcc = StationSettings.showDxcc(this);
         boolean principalPrefix = StationSettings.principalPrefix(this);
+        boolean includeWaeEntities = StationSettings.includeWaeEntities(this);
         String currentAdifBand = currentBand == null ? "" : currentBand.adifBand();
+        boolean highlightContinent = StationSettings.highlightContinent(this);
+        boolean highlightContinentOnBand = StationSettings.highlightContinentOnBand(this);
+        boolean highlightCqZone = StationSettings.highlightCqZone(this);
+        boolean highlightCqZoneOnBand = StationSettings.highlightCqZoneOnBand(this);
+        boolean highlightItuZone = StationSettings.highlightItuZone(this);
+        boolean highlightItuZoneOnBand = StationSettings.highlightItuZoneOnBand(this);
+        boolean highlightDxcc = StationSettings.highlightDxcc(this);
+        boolean highlightDxccOnBand = StationSettings.highlightDxccOnBand(this);
+        boolean highlightNewGridOnBand = StationSettings.highlightNewGridOnBand(this);
+        boolean highlightNewCallOnBand = StationSettings.highlightNewCallOnBand(this);
+        boolean highlightLotw = StationSettings.highlightLotw(this);
+        int lotwAgeDays = StationSettings.lotwAgeConstraintDays(this);
+        String modeToCheck = StationSettings.highlightByMode(this) ? currentMode : "";
+        boolean onlyGridFieldsSought = StationSettings.onlyGridFieldsSought(this);
 
         SpannableStringBuilder sb = new SpannableStringBuilder();
         String lastHhmmss = null;
@@ -1137,7 +1166,7 @@ public final class MainActivity extends AppCompatActivity {
             if (showDxcc && call != null) {
                 CtyDatabase.Record entity = ctyDatabase.lookup(call);
                 if (!entity.entityName.isEmpty()) {
-                    String label = principalPrefix ? entity.primaryPrefix : entity.entityName;
+                    String label = principalPrefix ? entity.primaryPrefix : collapseWaeName(entity.entityName, includeWaeEntities);
                     boolean countryB4 = workedCountries.contains(entity.entityName);
                     sb.append("  ").append(label);
                     if (countryB4) {
@@ -1156,35 +1185,76 @@ public final class MainActivity extends AppCompatActivity {
             lastHhmmss = d.hhmmss;
 
             Integer color = null;
+            Integer foregroundColor = null;
             // Real app (widgets/mainwindow.cpp): the New/Grid/WorkedB4 callsign
             // classification that feeds these colors is itself computed inside
             // callsignFiltered(), which short-circuits before ever reaching that
             // classification when the Filtering checkbox (cb_filtering) is
             // unchecked -- so without Filtering on, nothing is colored at all.
             if (filteringEnabled) {
+                boolean matchedCategory = false;
                 if (call != null) {
-                    boolean newCall = !workedCalls.contains(call);
-                    boolean newGrid = grid != null && !workedGrids.contains(grid);
-                    if (highlightNewCall && newCall) {
-                        color = COLOR_NEW_CALL;
-                    } else if (highlightNewGrid && newGrid) {
-                        color = COLOR_NEW_GRID;
-                    } else if (highlightWorkedB4 && !newCall) {
-                        color = COLOR_WORKED_B4;
+                    // Real app (displaytext.cpp's appendWorkedB4): one priority-ordered pass over
+                    // every enabled "New X"/LoTW/Worked B4 category, highest priority first --
+                    // matches DecodeHighlightingModel::defaults_'s own declared order exactly.
+                    CtyDatabase.Record record = ctyDatabase.lookup(call);
+                    WorkedIndex.Match match = workedIndex.match(call, grid == null ? "" : grid, record,
+                            currentAdifBand, modeToCheck, onlyGridFieldsSought);
+                    boolean isLotwUser = highlightLotw && lotwUsers.isRecentUser(call, lotwAgeDays);
+                    HighlightCategories.Category matched = null;
+                    if (highlightContinent && !match.continentB4) {
+                        matched = HighlightCategories.CONTINENT;
+                    } else if (highlightContinentOnBand && !match.continentB4onBand) {
+                        matched = HighlightCategories.CONTINENT_BAND;
+                    } else if (highlightCqZone && !match.cqZoneB4) {
+                        matched = HighlightCategories.CQ_ZONE;
+                    } else if (highlightCqZoneOnBand && !match.cqZoneB4onBand) {
+                        matched = HighlightCategories.CQ_ZONE_BAND;
+                    } else if (highlightItuZone && !match.ituZoneB4) {
+                        matched = HighlightCategories.ITU_ZONE;
+                    } else if (highlightItuZoneOnBand && !match.ituZoneB4onBand) {
+                        matched = HighlightCategories.ITU_ZONE_BAND;
+                    } else if (highlightDxcc && !match.countryB4) {
+                        matched = HighlightCategories.DXCC;
+                    } else if (highlightDxccOnBand && !match.countryB4onBand) {
+                        matched = HighlightCategories.DXCC_BAND;
+                    } else if (highlightNewGrid && !match.gridB4) {
+                        matched = HighlightCategories.NEW_GRID;
+                    } else if (highlightNewGridOnBand && !match.gridB4onBand) {
+                        matched = HighlightCategories.NEW_GRID_BAND;
+                    } else if (highlightNewCall && !match.callB4) {
+                        matched = HighlightCategories.NEW_CALL;
+                    } else if (highlightNewCallOnBand && !match.callB4onBand) {
+                        matched = HighlightCategories.NEW_CALL_BAND;
+                    } else if (isLotwUser) {
+                        matched = HighlightCategories.LOTW;
+                    } else if (highlightWorkedB4) {
+                        matched = HighlightCategories.WORKED_B4;
+                    }
+                    if (matched != null) {
+                        matchedCategory = true;
+                        color = categoryBg(matched);
+                        foregroundColor = categoryFg(matched);
                     }
                 }
                 // CQ-type coloring is the fallback, My Call unconditionally overrides
                 // everything else afterward -- someone addressing you directly
                 // outranks every other category.
-                if (color == null && highlightCq && isCqMessage(d.message, highlight73)) {
-                    color = COLOR_CQ;
+                if (!matchedCategory && highlightCq && isCqMessage(d.message, highlight73)) {
+                    color = categoryBg(HighlightCategories.CQ);
+                    foregroundColor = categoryFg(HighlightCategories.CQ);
                 }
                 if (highlightDx && call != null && !dxCall.isEmpty() && call.equalsIgnoreCase(dxCall)) {
-                    color = COLOR_DX;
+                    color = categoryBg(HighlightCategories.DX);
+                    foregroundColor = categoryFg(HighlightCategories.DX);
                 }
                 if (highlightMyCall && !myCall.isEmpty() && isForUs(d.message, myCall)) {
-                    color = COLOR_MY_CALL;
+                    color = categoryBg(HighlightCategories.MY_CALL);
+                    foregroundColor = categoryFg(HighlightCategories.MY_CALL);
                 }
+            }
+            if (foregroundColor != null) {
+                sb.setSpan(new ForegroundColorSpan(foregroundColor), lineStart, lineEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
             if (color != null) {
                 sb.setSpan(new BackgroundColorSpan(color), lineStart, lineEnd, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -1260,7 +1330,9 @@ public final class MainActivity extends AppCompatActivity {
                 return true;
             }
         }
-        WorkedIndex.Match match = workedIndex.match(call, grid == null ? "" : grid, record, band);
+        String modeToCheck = StationSettings.highlightByMode(this) ? currentMode : "";
+        WorkedIndex.Match match = workedIndex.match(call, grid == null ? "" : grid, record, band, modeToCheck,
+                StationSettings.onlyGridFieldsSought(this));
         if (StationSettings.filterNewCall(this) && match.callB4) return true;
         if (StationSettings.filterNewCallOnBand(this) && match.callB4onBand) return true;
         if (StationSettings.filterNewCountry(this) && match.countryB4) return true;
@@ -1274,6 +1346,28 @@ public final class MainActivity extends AppCompatActivity {
         if (StationSettings.filterNewItuZone(this) && match.ituZoneB4) return true;
         if (StationSettings.filterNewItuZoneOnBand(this) && match.ituZoneB4onBand) return true;
         return false;
+    }
+
+    /**
+     * Settings/Colors' "Include extra WAE entities" (default off): real app (displaytext.cpp's
+     * appendWorkedB4) folds these specific WAE-only sub-entities into their parent DXCC's name
+     * when the checkbox is unchecked, so e.g. "Sicily" reads as "Italy" unless the user wants the
+     * finer-grained WAE breakdown.
+     */
+    private static String collapseWaeName(String countryName, boolean includeWaeEntities) {
+        if (includeWaeEntities) {
+            return countryName;
+        }
+        // Real app (displaytext.cpp's appendWorkedB4) matches these after its own "Island(s)"->"Is."
+        // abbreviation pass; this port never abbreviates country names, so it matches cty.dat's raw
+        // entity names directly instead (confirmed against this port's own bundled cty.dat).
+        return countryName
+                .replace("Bear Island", "Svalbard")
+                .replace("Shetland Islands", "Scotland")
+                .replace("African Italy", "Italy")
+                .replace("Sicily", "Italy")
+                .replace("Vienna Intl Ctr", "Austria")
+                .replace("European Turkey", "Turkey");
     }
 
     /** Settings/Colors' "CQ in message" (+ "Highlight also messages with 73 or RR73"): matches displaytext.cpp's CQcall detection (message.contains(" CQ "/" CQDX "/" QRZ "), or a bare 73/RR73 reply when that extra setting is on). */
@@ -1587,7 +1681,25 @@ public final class MainActivity extends AppCompatActivity {
                         statusBarText.setText("Tx armed: " + msg);
                         WaterfallData.get().setTransmitting(true);
                         if (StationSettings.txMessagesToRxWindow(MainActivity.this)) {
-                            rxFrequencyText.append("Tx: " + msg + "\n");
+                            String line = "Tx: " + msg + "\n";
+                            // Real app (displaytext.cpp's displayTransmittedText): its own
+                            // "Transmitted message" highlight category, separate from every
+                            // decode-side one above -- this is the only line in Rx Frequency
+                            // that was never actually decoded, just sent.
+                            if (StationSettings.highlightTransmitted(MainActivity.this)) {
+                                SpannableString spannable = new SpannableString(line);
+                                Integer bg = categoryBg(HighlightCategories.TRANSMITTED);
+                                Integer fg = categoryFg(HighlightCategories.TRANSMITTED);
+                                if (bg != null) {
+                                    spannable.setSpan(new BackgroundColorSpan(bg), 0, line.length() - 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                                }
+                                if (fg != null) {
+                                    spannable.setSpan(new ForegroundColorSpan(fg), 0, line.length() - 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                                }
+                                rxFrequencyText.append(spannable);
+                            } else {
+                                rxFrequencyText.append(line);
+                            }
                         }
                     }
 
