@@ -619,7 +619,16 @@ public final class SettingsActivity extends AppCompatActivity {
         refreshOutput.setText("Refresh devices");
         refreshOutput.setOnClickListener(v -> populateAudioOutputDevices());
         page.addView(refreshOutput);
-        addDisabledRow(page, "Channels: Mono (fixed -- the decode engine requires mono)");
+        addDisabledRow(page, "Input Channels: Mono (fixed -- the decode engine requires mono)");
+        addNote(page, "Output Channels controls which physical channel(s) the synthesized Tx tone "
+                + "actually comes out of -- real on interfaces/cables that only wire one channel "
+                + "through to the radio's audio input. Mono relies on the OS to route a single-channel "
+                + "stream; Left/Right/Both instead build a real discrete stereo frame. Getting this "
+                + "wrong looks exactly like \"CAT keys the radio but no RF comes out\" even with the "
+                + "right output device picked above.");
+        addSpinnerRow(page, "Output Channels", Arrays.asList("Mono", "Left", "Right", "Both"),
+                StationSettings.audioOutputChannel(this),
+                index -> StationSettings.setAudioOutputChannel(this, index));
 
         addHeader(page, "Save Directory");
         addDisabledRow(page, "Location: not applicable (no WAV/log saving in this port yet)");

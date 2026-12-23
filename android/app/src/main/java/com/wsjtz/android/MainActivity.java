@@ -271,6 +271,7 @@ public final class MainActivity extends AppCompatActivity {
                 statusBarText.setText("Tuning: " + currentRxFrequencyHz + " Hz");
                 WaterfallData.get().setTransmitting(true);
                 txEngine.setPreferredOutputDevice(findPreferredAudioOutputDevice());
+                txEngine.setOutputChannel(StationSettings.audioOutputChannel(this));
                 txEngine.startTune(currentRxFrequencyHz, StationSettings.txWatchdogMinutes(this), new TxEngine.TuneListener() {
                     @Override
                     public void onTuneFinished(boolean watchdogTriggered) {
@@ -1374,6 +1375,7 @@ public final class MainActivity extends AppCompatActivity {
         }
 
         txEngine.setPreferredOutputDevice(findPreferredAudioOutputDevice());
+        txEngine.setOutputChannel(StationSettings.audioOutputChannel(this));
         txEngine.send(currentMode, message, currentRxFrequencyHz, StationSettings.txWatchdogMinutes(this),
                 StationSettings.txFirst(this),
                 new TxEngine.Listener() {

@@ -56,6 +56,7 @@ final class TxEngine {
     private volatile Thread txThread;
     private volatile boolean abortRequested;
     private volatile AudioDeviceInfo preferredOutputDevice;
+    private volatile int outputChannel = StationSettings.AUDIO_OUTPUT_CHANNEL_MONO;
 
     TxEngine(RigManager rigManager) {
         this.rigManager = rigManager;
@@ -72,6 +73,16 @@ final class TxEngine {
      * symptom alone ("rig keys but no RF") doesn't point at CAT at all. */
     void setPreferredOutputDevice(AudioDeviceInfo device) {
         this.preferredOutputDevice = device;
+    }
+
+    /** One of {@code StationSettings.AUDIO_OUTPUT_CHANNEL_*} -- which physical channel(s) the
+     * synthesized tone actually comes out of. Mono relies on the OS to route a single-channel
+     * stream appropriately; Left/Right/Both instead build a real discrete stereo frame, needed on
+     * interfaces/cables that only wire one channel through to the radio's actual audio input (a
+     * Mono request that gets silently upmixed/downmixed differently than expected is exactly the
+     * kind of "CAT keys the radio but no RF comes out" symptom this exists to rule out). */
+    void setOutputChannel(int channel) {
+        this.outputChannel = channel;
     }
 
     /** Immediately stops any in-progress Tx: unkeys PTT, stops audio. Safe to call when not transmitting. */
@@ -217,20 +228,21 @@ final class TxEngine {
             pcm[i] = (short) Math.round(Math.sin(radiansPerSample * i) * Short.MAX_VALUE);
         }
 
+        short[] frames = toOutputFrames(pcm);
         AudioTrack track = new AudioTrack.Builder()
                 .setAudioFormat(new AudioFormat.Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                         .setSampleRate(sampleRateHz)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setChannelMask(outputChannelMask())
                         .build())
-                .setBufferSizeInBytes(pcm.length * 2)
+                .setBufferSizeInBytes(frames.length * 2)
                 .setTransferMode(AudioTrack.MODE_STATIC)
                 .build();
         if (preferredOutputDevice != null) {
             track.setPreferredDevice(preferredOutputDevice);
         }
         try {
-            track.write(pcm, 0, pcm.length);
+            track.write(frames, 0, frames.length);
             track.setLoopPoints(0, frameCount, -1);
             track.play();
             while (!abortRequested) {
@@ -245,6 +257,37 @@ final class TxEngine {
             track.stop();
             track.release();
         }
+    }
+
+    private int outputChannelMask() {
+        return outputChannel == StationSettings.AUDIO_OUTPUT_CHANNEL_MONO
+                ? AudioFormat.CHANNEL_OUT_MONO
+                : AudioFormat.CHANNEL_OUT_STEREO;
+    }
+
+    /** {@code monoPcm} unchanged for Mono; otherwise interleaved into real discrete stereo frames
+     * (silence in the unused channel for Left/Right) -- see {@link #setOutputChannel}. */
+    private short[] toOutputFrames(short[] monoPcm) {
+        if (outputChannel == StationSettings.AUDIO_OUTPUT_CHANNEL_MONO) {
+            return monoPcm;
+        }
+        short[] stereo = new short[monoPcm.length * 2];
+        for (int i = 0; i < monoPcm.length; i++) {
+            short sample = monoPcm[i];
+            switch (outputChannel) {
+                case StationSettings.AUDIO_OUTPUT_CHANNEL_LEFT:
+                    stereo[i * 2] = sample;
+                    break;
+                case StationSettings.AUDIO_OUTPUT_CHANNEL_RIGHT:
+                    stereo[i * 2 + 1] = sample;
+                    break;
+                default: // BOTH
+                    stereo[i * 2] = sample;
+                    stereo[i * 2 + 1] = sample;
+                    break;
+            }
+        }
+        return stereo;
     }
 
     private static final class TxOutcome {
@@ -323,20 +366,21 @@ final class TxEngine {
         }
 
         int sampleRateHz = SlotTiming.SAMPLE_RATE_HZ;
+        short[] frames = toOutputFrames(pcm);
         AudioTrack track = new AudioTrack.Builder()
                 .setAudioFormat(new AudioFormat.Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                         .setSampleRate(sampleRateHz)
-                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .setChannelMask(outputChannelMask())
                         .build())
-                .setBufferSizeInBytes(pcm.length * 2)
+                .setBufferSizeInBytes(frames.length * 2)
                 .setTransferMode(AudioTrack.MODE_STATIC)
                 .build();
         if (preferredOutputDevice != null) {
             track.setPreferredDevice(preferredOutputDevice);
         }
         try {
-            track.write(pcm, 0, pcm.length);
+            track.write(frames, 0, frames.length);
             track.play();
             long durationMs = Math.round(pcm.length * 1000.0 / sampleRateHz);
             sleepUpToUnlessAborted(durationMs);

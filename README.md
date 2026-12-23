@@ -2288,6 +2288,56 @@ since doing that without a real Tx-frequency-differs-from-Rx-frequency
 concept behind it would just be an undocumented no-op dressed up as a working
 toggle.
 
+### Phase 19 continued — real Output Channels (Mono/Left/Right/Both)
+
+The user pushed back directly on treating this as settled: *"the transmit
+audio source/mono is critical because it drives the audio output to produce
+rf on the radio."* Right -- this is a different, more important thing than
+the CAT-level "Transmit Audio Source" (Rear/Data vs Front/Mic) confirmed
+out of scope two entries up. This is the Settings > Audio tab's own Mono/
+Left/Right/Both channel selector (`~/audio.png`'s real Input/Output combo
+boxes, confirmed against `Audio/AudioDevice.hpp`'s `enum Channel {Mono,
+Left, Right, Both}`), and it had been quietly mis-scoped: a single disabled
+row read "Channels: Mono (fixed -- the decode engine requires mono)",
+correctly describing the **input** side (the decode engine genuinely does
+need mono samples, that part was never wrong) but silently applying the
+same "fixed" claim to **output** too, where there's no such constraint --
+`TxEngine`'s two `AudioTrack`s were simply hardcoded to
+`CHANNEL_OUT_MONO` the whole time, with no way to change it. On an
+interface/cable that only wires one physical channel through to the
+radio's actual audio input, a Mono request that Android's own mixer
+upmixes differently than that specific hardware expects is exactly the
+same "CAT keys the radio but no RF comes out" symptom as the device-
+routing bug fixed earlier this phase -- just one layer deeper.
+
+Fixed by giving `TxEngine` a real `setOutputChannel()` (one of
+`StationSettings.AUDIO_OUTPUT_CHANNEL_{MONO,LEFT,RIGHT,BOTH}`, persisted,
+default Mono so every existing setup keeps its exact prior behavior) and
+two new private helpers -- `outputChannelMask()` (picks `CHANNEL_OUT_MONO`
+vs `CHANNEL_OUT_STEREO`) and `toOutputFrames()` (Mono passes the existing
+mono PCM through unchanged; Left/Right/Both interleave it into a real
+discrete stereo frame, with silence explicitly written into the unused
+channel for Left/Right rather than leaving it undefined) -- called from
+both `playBlocking` (real Tx) and `playToneLoopUntilAborted` (Tune) right
+before each builds its `AudioTrack`. `MainActivity` reads the configured
+channel and calls `setOutputChannel()` at the same two call sites that
+already call `setPreferredOutputDevice()` (Tune button, `sendTx`). Settings
+> Audio's single mis-scoped disabled row was split into two: "Input
+Channels: Mono (fixed...)" stays exactly as accurate as it always was, and
+a new real "Output Channels" Spinner (Mono/Left/Right/Both) replaces what
+used to incorrectly claim output was fixed too.
+
+Verified live against the real mcHF: Tune with Output Channels = Both
+(`CHANNEL_OUT_STEREO`, both channels carrying the same tone) keyed and
+unkeyed cleanly with no `AudioTrack`/`IllegalArgumentException` in
+`adb logcat`; Tune with Output Channels = Left (silence explicitly written
+into the right channel) likewise keyed and unkeyed cleanly -- confirming
+the new stereo-frame construction is accepted by `AudioTrack` and the
+device's actual USB audio output path in both configurations, not just
+Mono's original, already-proven path.
+
+## Verification methodology
+
 Rather than hand-deriving expected values, this port was verified against
 **real golden vectors from the actual compiled Fortran implementation**:
 `encode174_91`/`decode174_91` (and their real dependencies — the generator

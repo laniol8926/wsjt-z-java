@@ -26,6 +26,7 @@ final class StationSettings {
     private static final String KEY_MY_GRID = "my_grid";
     private static final String KEY_AUDIO_DEVICE_ID = "audio_device_id";
     private static final String KEY_AUDIO_OUTPUT_DEVICE_ID = "audio_output_device_id";
+    private static final String KEY_AUDIO_OUTPUT_CHANNEL = "audio_output_channel";
     private static final String KEY_BLANK_LINE_BETWEEN_PERIODS = "blank_line_between_periods";
     private static final String KEY_START_NEW_PERIOD_AT_TOP = "start_new_period_at_top";
     private static final String KEY_DECODED_TEXT_SIZE_SP = "decoded_text_size_sp";
@@ -189,6 +190,26 @@ final class StationSettings {
 
     static void setPreferredAudioOutputDeviceId(Context context, int deviceId) {
         prefs(context).edit().putInt(KEY_AUDIO_OUTPUT_DEVICE_ID, deviceId).apply();
+    }
+
+    /** {@link #audioOutputChannel}'s persisted values -- matches the real app's own
+     * {@code AudioDevice::Channel} enum order (Mono, Left, Right, Both; see Audio/AudioDevice.hpp's
+     * own "these are mapped to combobox index so don't change" comment). Which physical channel(s)
+     * {@link TxEngine}'s synthesized Tx tone actually comes out of -- distinct from the decode
+     * engine's own input-side mono requirement (not configurable, a real constraint, not an
+     * oversight). Matters on interfaces/cables that only wire one channel to the radio's actual
+     * audio input. */
+    static final int AUDIO_OUTPUT_CHANNEL_MONO = 0;
+    static final int AUDIO_OUTPUT_CHANNEL_LEFT = 1;
+    static final int AUDIO_OUTPUT_CHANNEL_RIGHT = 2;
+    static final int AUDIO_OUTPUT_CHANNEL_BOTH = 3;
+
+    static int audioOutputChannel(Context context) {
+        return prefs(context).getInt(KEY_AUDIO_OUTPUT_CHANNEL, AUDIO_OUTPUT_CHANNEL_MONO);
+    }
+
+    static void setAudioOutputChannel(Context context, int channel) {
+        prefs(context).edit().putInt(KEY_AUDIO_OUTPUT_CHANNEL, channel).apply();
     }
 
     /** Matches the real app's default (checked). */
