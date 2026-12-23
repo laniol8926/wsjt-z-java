@@ -1886,6 +1886,130 @@ greys out and unchecks the other, in both directions) was confirmed
 live via screenshots. `./gradlew test` (including the new
 `nextSlotBoundaryWithParityPicksTheRequestedSlot` case) passes.
 
+### Phase 19 continued — the Waterfall becomes its own full-screen Wide Graph, with the real control set
+
+The user's own screenshots of the real desktop app's Wide Graph
+(`~/waterfall.png`, `~/waterfall1.png`) made the gap concrete: real
+WSJT-Z's waterfall is a **separate window** you open to pick a clear
+frequency, with a "Controls" checkbox that shows/hides a dense row of
+display-adjustment knobs underneath its own plot -- not a strip living
+permanently inside the main window. The Android port had drifted from
+that into exactly the shape the user flagged: an always-visible strip
+above Band Activity, permanently showing only two sliders (zero/gain)
+and a Clear button, "overtaking" screen space the main display needed
+rather than being a tool you call up and dismiss. Read `widgets/
+widegraph.ui`/`.cpp` and `WFPalette.{hpp,cpp}` from the real source to
+rebuild the actual control set, then rebuilt this feature from scratch:
+
+**New `WaterfallActivity`**, launched from the toolbar's View >
+"Waterfall..." action (no longer a checkable item -- there's no
+"window" to show/hide on a phone, so it's a plain action like Settings/
+Configurations). It overtakes the full screen while open; Close or
+Back returns to `MainActivity`, matching the real app's own "a tool,
+not the main display" shape. The embedded strip and its layout XML
+were removed entirely from both `activity_main.xml` and its landscape
+counterpart.
+
+**New `WaterfallData` singleton** (same process-wide-singleton shape
+as `RigConnectionHolder`): owns the row history ring buffer, the N-Avg
+accumulator, and the 2D spectrum-curve accumulators (cumulative max,
+linear-average running mean, a frozen reference snapshot), plus the
+live Rx/Tx frequency and transmitting-state fields the Bars overlay
+needs. `SlotCaptureEngine`'s waterfall listener feeds it continuously
+from `MainActivity`, whether or not the Waterfall screen is open, so
+closing and reopening it doesn't lose history -- the same practical
+effect as the real app's window being hidden rather than destroyed.
+`WaterfallView.replayFrom(WaterfallData)` rebuilds a freshly (re)created
+view's own bitmap from whatever's already accumulated.
+
+**New `SpectrumCurveView`**: the real app's top "Bars" live-spectrum
+curve, which the embedded-strip version never had at all (only the
+scrolling colour waterfall existed before). Shares the same Start Hz/
+Bins-per-Pixel window as the waterfall below it so the two stay
+aligned, and draws the same green Rx / red Tx frequency marker bars
+(`cbBars`) the real app's combined plot widget does -- this port has
+one shared frequency concept (Tx uses the same frequency as Rx, see the
+RF Pwr slider's own write-up above), so the two bars coincide except
+for colour, red only while actually transmitting. Tapping either the
+curve or the waterfall picks a frequency, same as clicking anywhere on
+the real app's one combined `CPlotter` widget.
+
+**Full real control set**, gated behind the "Controls" checkbox
+(default checked, matching `cbControls`'s own default):
+Bins/Pixel and Start Hz (pan/zoom the displayed span -- the waterfall's
+full-resolution row data is unchanged, only how much of it a redraw
+compresses into the view's width), N Avg (rows are summed in
+`WaterfallData` and committed to history only every N pushes, slowing
+the scroll rate and reducing noise, same as the real tooltip:
+"controls waterfall scrolling rate"), a Palette dropdown covering every
+one of the real app's bundled `Palettes/*.pal` files (shipped as
+Android assets, same `r;g;b` text format, parsed unchanged) plus a new
+`WFPalette.java` doing the identical evenly-spaced-control-points
+linear interpolation to 256 steps as the real `WFPalette::interpolate()`
+(confirmed bit-for-bit-shaped: the very last LUT step rounds one short
+of the final control point in both implementations, same integer-
+bucket quirk, reproduced rather than "fixed"), Flatten and Ref Spec
+checkboxes (mutually exclusive, same as `on_cbFlatten_toggled`/
+`on_cbRef_toggled`; Ref Spec here means "freeze the current curve as a
+static snapshot," a real, working behaviour rather than the real app's
+own admittedly-unfinished one -- its tooltip literally says "not yet
+fully implemented"), a Spec-source dropdown (Current/Cumulative/Linear
+Avg/Reference -- the real app's Q65_Sync and Total Power modes are
+dropped as genuinely inapplicable: no Q65 mode, no total-power
+strip-chart equivalent in this port), Smooth (a boxcar filter across
+frequency bins, enabled only for Linear Avg, same as the real app's own
+`smoSpinBox.setEnabled`), Spec % (the vertical split between the curve
+and the waterfall, applied by changing their `LinearLayout` weights at
+runtime), Bars, Clear-on-band-change (now an actual setting instead of
+unconditionally clearing on every band change -- defaults off, matching
+the real `cbClear`'s own unchecked default), and both Zero/Gain slider
+pairs (waterfall colour-map and spectrum-curve, independently).
+
+**Palette editor ("Adjust...")**: the real designer dialog is a table
+of colour swatches (one per control point) you double-click to recolour
+via a system colour picker, plus a context menu to insert/delete points.
+Reproduced as `PaletteEditorDialog` -- a list of swatches with inline
++/- buttons instead of a right-click menu, and a small RGB-slider colour
+picker instead of the system `QColorDialog`. Saves as this port's one
+user-defined palette, persisted in `StationSettings` and selectable
+from the dropdown as "User defined." The real app's separate Import/
+Export of external `.pal` files was cut as a deliberate scoping choice
+-- editing and saving the one user-defined palette is the part of
+"Adjust..." that actually matters day-to-day; round-tripping palette
+files to external storage is a rarely-used extra. The real app's Split
+Hz control (JT9-only frequency split) was dropped outright: this port
+doesn't support JT9 at all, so there's nothing for it to mean here.
+
+**A real bug found and fixed during on-device testing**: opening the
+Waterfall screen before the capture engine's first slot had completed
+left `WaterfallData` not yet knowing its own bin count (it previously
+only learned this from the first pushed row), so `latestRow()` fell
+back to a degenerate one-element array. The spectrum curve and the
+waterfall then each computed a *different* visible frequency span from
+that mismatched data, silently desyncing their frequency axes -- caught
+by tapping the curve and watching the Rx readout jump to 5 Hz instead
+of the ~2500 Hz actually tapped, with the Bars marker drawn at two
+different x-positions on the two views. Fixed with an explicit
+`WaterfallData.configure(maxHz)`, called from `MainActivity` right
+alongside the existing `WaterfallView`/`SpectrumCurveView` ones, so the
+bin count is known from app start regardless of whether any real row
+has arrived yet.
+
+**Verified live on the test phone**: the screen opens full-screen from
+the toolbar and returns to the main screen on Close; Controls toggles
+the panel; switching palettes (confirmed with "Linrad") recolours the
+waterfall immediately; Bars draws a live green marker tracking the
+current Rx frequency; Flatten/Ref Spec's mutual exclusivity was
+confirmed in both directions; the palette editor opens seeded from the
+active palette, live-previews an edited colour, and switches the active
+palette to "User defined" on save, which then recolours the waterfall;
+tapping both the spectrum curve and the waterfall strip correctly
+retunes the shared Rx frequency (confirmed via the Rx readout and the
+Bars marker moving together) after the bin-count fix above. New
+`WFPaletteTest`/`WaterfallDataTest` JUnit cases cover the interpolation
+algorithm and the N-Avg/cumulative/linear-average/reference
+accumulators; `./gradlew test` passes.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against

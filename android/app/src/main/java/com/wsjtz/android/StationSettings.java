@@ -47,7 +47,6 @@ final class StationSettings {
     private static final String KEY_SINGLE_DECODE = "single_decode";
     private static final String KEY_SHOW_DXCC = "show_dxcc";
     private static final String KEY_PRINCIPAL_PREFIX = "principal_prefix";
-    private static final String KEY_WATERFALL_VISIBLE = "waterfall_visible";
     private static final String KEY_IGNORE_LIST_RESET_MINUTES = "ignore_list_reset_minutes";
     private static final String KEY_IGNORE_LIST_LAST_RESET = "ignore_list_last_reset";
     private static final String KEY_RIG_PROTOCOL = "rig_protocol";
@@ -80,6 +79,22 @@ final class StationSettings {
     private static final String KEY_AUTO_CALL = "auto_call";
     private static final String KEY_HOLD_TX_FREQ = "hold_tx_freq";
     private static final String KEY_TX_FIRST = "tx_first";
+
+    // Waterfall (WaterfallActivity / widegraph.ui parity) -- see that class's own doc comment.
+    private static final String KEY_WF_CONTROLS_VISIBLE = "wf_controls_visible";
+    private static final String KEY_WF_BARS = "wf_bars";
+    private static final String KEY_WF_FLATTEN = "wf_flatten";
+    private static final String KEY_WF_REF_SPEC = "wf_ref_spec"; // on/off, mutually exclusive w/ Flatten
+    private static final String KEY_WF_SPEC_SOURCE = "wf_spec_source"; // index into SpectrumCurveView.Source
+    private static final String KEY_WF_SMOOTH = "wf_smooth";
+    private static final String KEY_WF_SPEC_PERCENT = "wf_spec_percent";
+    private static final String KEY_WF_BINS_PER_PIXEL = "wf_bins_per_pixel";
+    private static final String KEY_WF_START_HZ = "wf_start_hz";
+    private static final String KEY_WF_N_AVG = "wf_n_avg";
+    private static final String KEY_WF_CLEAR_ON_BAND_CHANGE = "wf_clear_on_band_change";
+    private static final String KEY_WF_PALETTE_NAME = "wf_palette_name";
+    private static final String KEY_WF_USER_PALETTE = "wf_user_palette"; // "r,g,b" per line, one per control point
+    static final String WF_PALETTE_USER_DEFINED = "User defined";
 
     /** {@link #rigProtocol}'s persisted values: matches no rig configured / {@code RigManager.ProtocolType} ordinals. */
     static final int RIG_PROTOCOL_NONE = -1;
@@ -355,13 +370,121 @@ final class StationSettings {
         prefs(context).edit().putBoolean(KEY_PRINCIPAL_PREFIX, value).apply();
     }
 
-    /** View > Waterfall visibility, mirroring the Menus/Mini checkboxes' own persistence. */
-    static boolean waterfallVisible(Context context) {
-        return prefs(context).getBoolean(KEY_WATERFALL_VISIBLE, false);
+    /** Controls panel default matches cbControls' own "checked" default in widegraph.ui. */
+    static boolean waterfallControlsVisible(Context context) {
+        return prefs(context).getBoolean(KEY_WF_CONTROLS_VISIBLE, true);
     }
 
-    static void setWaterfallVisible(Context context, boolean value) {
-        prefs(context).edit().putBoolean(KEY_WATERFALL_VISIBLE, value).apply();
+    static void setWaterfallControlsVisible(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_WF_CONTROLS_VISIBLE, value).apply();
+    }
+
+    /** cbBars: "Display Rx/Tx bars" -- real app default unchecked. */
+    static boolean waterfallBars(Context context) {
+        return prefs(context).getBoolean(KEY_WF_BARS, false);
+    }
+
+    static void setWaterfallBars(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_WF_BARS, value).apply();
+    }
+
+    /** cbFlatten, mutually exclusive with {@link #waterfallRefSpec}. */
+    static boolean waterfallFlatten(Context context) {
+        return prefs(context).getBoolean(KEY_WF_FLATTEN, false);
+    }
+
+    static void setWaterfallFlatten(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_WF_FLATTEN, value).apply();
+    }
+
+    /** cbRef, mutually exclusive with {@link #waterfallFlatten}. */
+    static boolean waterfallRefSpec(Context context) {
+        return prefs(context).getBoolean(KEY_WF_REF_SPEC, false);
+    }
+
+    static void setWaterfallRefSpec(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_WF_REF_SPEC, value).apply();
+    }
+
+    /** spec2dComboBox index: 0=Current, 1=Cumulative, 2=Linear Avg, 3=Reference -- see SpectrumCurveView.Source. */
+    static int waterfallSpecSource(Context context) {
+        return prefs(context).getInt(KEY_WF_SPEC_SOURCE, 0);
+    }
+
+    static void setWaterfallSpecSource(Context context, int source) {
+        prefs(context).edit().putInt(KEY_WF_SPEC_SOURCE, source).apply();
+    }
+
+    /** smoSpinBox: 1-7, real app default 1 (no smoothing). */
+    static int waterfallSmooth(Context context) {
+        return prefs(context).getInt(KEY_WF_SMOOTH, 1);
+    }
+
+    static void setWaterfallSmooth(Context context, int smooth) {
+        prefs(context).edit().putInt(KEY_WF_SMOOTH, smooth).apply();
+    }
+
+    /** sbPercent2dPlot: 5-100, real app default 30. */
+    static int waterfallSpecPercent(Context context) {
+        return prefs(context).getInt(KEY_WF_SPEC_PERCENT, 30);
+    }
+
+    static void setWaterfallSpecPercent(Context context, int percent) {
+        prefs(context).edit().putInt(KEY_WF_SPEC_PERCENT, percent).apply();
+    }
+
+    /** bppSpinBox: 1-1000, real app default 2. */
+    static int waterfallBinsPerPixel(Context context) {
+        return prefs(context).getInt(KEY_WF_BINS_PER_PIXEL, 2);
+    }
+
+    static void setWaterfallBinsPerPixel(Context context, int binsPerPixel) {
+        prefs(context).edit().putInt(KEY_WF_BINS_PER_PIXEL, binsPerPixel).apply();
+    }
+
+    /** fStartSpinBox Hz, real app default 0. */
+    static int waterfallStartHz(Context context) {
+        return prefs(context).getInt(KEY_WF_START_HZ, 0);
+    }
+
+    static void setWaterfallStartHz(Context context, int startHz) {
+        prefs(context).edit().putInt(KEY_WF_START_HZ, startHz).apply();
+    }
+
+    /** waterfallAvgSpinBox: 1-500, real app default 1 (no averaging). */
+    static int waterfallNAvg(Context context) {
+        return prefs(context).getInt(KEY_WF_N_AVG, 1);
+    }
+
+    static void setWaterfallNAvg(Context context, int nAvg) {
+        prefs(context).edit().putInt(KEY_WF_N_AVG, nAvg).apply();
+    }
+
+    /** cbClear: "Clear wide graph on band change" -- real app default unchecked. */
+    static boolean waterfallClearOnBandChange(Context context) {
+        return prefs(context).getBoolean(KEY_WF_CLEAR_ON_BAND_CHANGE, false);
+    }
+
+    static void setWaterfallClearOnBandChange(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_WF_CLEAR_ON_BAND_CHANGE, value).apply();
+    }
+
+    /** paletteComboBox selection: a bundled palette's asset file name (no ".pal"), or {@link #WF_PALETTE_USER_DEFINED}. */
+    static String waterfallPaletteName(Context context) {
+        return prefs(context).getString(KEY_WF_PALETTE_NAME, "Default");
+    }
+
+    static void setWaterfallPaletteName(Context context, String name) {
+        prefs(context).edit().putString(KEY_WF_PALETTE_NAME, name).apply();
+    }
+
+    /** Adjust...'s saved control points, one "r,g,b" per line. */
+    static List<String> waterfallUserPalette(Context context) {
+        return splitLines(prefs(context).getString(KEY_WF_USER_PALETTE, ""));
+    }
+
+    static void setWaterfallUserPalette(Context context, List<String> rgbLines) {
+        prefs(context).edit().putString(KEY_WF_USER_PALETTE, joinLines(rgbLines)).apply();
     }
 
     /** Settings/Colors' "Reset Highlighting" -- matches the real app's reset_highlighting_to_defaults_push_button: restores every highlight checkbox's default state, not any decode/session data. */

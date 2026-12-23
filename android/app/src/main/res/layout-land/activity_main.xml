@@ -25,65 +25,6 @@
         android:background="?attr/colorPrimary"
         app:title="@string/app_name" />
 
-    <!-- View > Waterfall: same strip as portrait, placed where the real
-         app's own main window shows it: at the top, above Band
-         Activity/the QSO-controls columns below. -->
-    <LinearLayout
-        android:id="@+id/waterfallContainer"
-        android:orientation="vertical"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content">
-        <TextView
-            android:id="@+id/waterfallFreqLabel"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:paddingStart="5dp"
-            android:textSize="11sp" />
-        <com.wsjtz.android.WaterfallView
-            android:id="@+id/waterfallView"
-            android:layout_width="match_parent"
-            android:layout_height="100dp" />
-        <!-- Zero/Gain/Clear: see portrait layout's comment. -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:gravity="center_vertical"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp">
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Zero" />
-            <SeekBar
-                android:id="@+id/waterfallZeroSlider"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:max="100"
-                android:progress="50" />
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="Gain" />
-            <SeekBar
-                android:id="@+id/waterfallGainSlider"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:max="100"
-                android:progress="50" />
-            <Button
-                android:id="@+id/btnWaterfallClear"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="Clear" />
-        </LinearLayout>
-    </LinearLayout>
-
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"

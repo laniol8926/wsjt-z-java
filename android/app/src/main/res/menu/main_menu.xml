@@ -26,7 +26,10 @@
          disabled, same as every other menu in this app. -->
     <item android:id="@+id/menu_view" android:title="View">
         <menu>
-            <item android:id="@+id/menu_view_waterfall" android:title="Waterfall" android:checkable="true" />
+            <!-- Opens WaterfallActivity: a frequency-picking tool that overtakes the
+                 screen while open, not a persistent on/off toggle, so unlike the real
+                 app's own checkable Wide Graph menu item this one is a plain action. -->
+            <item android:id="@+id/menu_view_waterfall" android:title="Waterfall..." />
             <item android:id="@+id/menu_view_astronomical" android:title="Astronomical data" android:enabled="false" android:checkable="true" />
             <item android:id="@+id/menu_view_msg_averaging" android:title="Message averaging" android:enabled="false" />
             <item android:id="@+id/menu_view_qsy_creator" android:title="QSY Message Creator" android:enabled="false" />

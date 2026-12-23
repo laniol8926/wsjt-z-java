@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Real app's Wide Graph: a separate window you open to pick a clear
+     frequency, not the main display. Here it's a full-screen Activity
+     instead (no concept of a second window on a phone); Back/Close
+     returns to MainActivity exactly like closing that window does. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="#000000">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp">
+        <Button
+            android:id="@+id/btnWaterfallClose"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Close" />
+        <CheckBox
+            android:id="@+id/cbWaterfallControls"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Controls" />
+        <TextView
+            android:id="@+id/waterfallFreqLabel"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="end"
+            android:fontFamily="monospace"
+            android:textColor="#FFFFFF"
+            android:textSize="11sp" />
+        <Button
+            android:id="@+id/btnWaterfallClear"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="X" />
+    </LinearLayout>
+
+    <com.wsjtz.android.SpectrumCurveView
+        android:id="@+id/spectrumCurveView"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="30" />
+
+    <com.wsjtz.android.WaterfallView
+        android:id="@+id/waterfallView"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="70" />
+
+    <ScrollView
+        android:id="@+id/waterfallControlsScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:maxHeight="260dp"
+        android:background="#1A1A1A">
+        <LinearLayout
+            android:id="@+id/waterfallControlsContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:padding="6dp" />
+    </ScrollView>
+</LinearLayout>

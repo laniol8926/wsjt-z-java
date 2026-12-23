@@ -95,9 +95,6 @@ public final class MainActivity extends AppCompatActivity {
     private TextView statusBarText;
     private ToggleButton btnMonitor;
     private MaterialToolbar toolbar;
-    private WaterfallView waterfallView;
-    private TextView waterfallFreqLabel;
-    private View waterfallContainer;
     private int currentRxFrequencyHz = 1500;
     private Spinner bandSpinner;
     private TextView bandDialFreqText;
@@ -272,11 +269,13 @@ public final class MainActivity extends AppCompatActivity {
                     }
                 }
                 statusBarText.setText("Tuning: " + currentRxFrequencyHz + " Hz");
+                WaterfallData.get().setTransmitting(true);
                 txEngine.startTune(currentRxFrequencyHz, StationSettings.txWatchdogMinutes(this), new TxEngine.TuneListener() {
                     @Override
                     public void onTuneFinished(boolean watchdogTriggered) {
                         statusBarText.setText(engine.isRunning() ? "Rx -- monitoring " + currentMode : "Idle");
                         btnTune.setChecked(false);
+                        WaterfallData.get().setTransmitting(false);
                         restoreTransmitPowerAfterTune();
                         if (watchdogTriggered) {
                             Toast.makeText(MainActivity.this, "Tx watchdog: Tune stopped after " + StationSettings.txWatchdogMinutes(MainActivity.this) + " min", Toast.LENGTH_LONG).show();
@@ -287,12 +286,14 @@ public final class MainActivity extends AppCompatActivity {
                     public void onTuneError(String reason) {
                         statusBarText.setText(engine.isRunning() ? "Rx -- monitoring " + currentMode : "Idle");
                         btnTune.setChecked(false);
+                        WaterfallData.get().setTransmitting(false);
                         restoreTransmitPowerAfterTune();
                         Toast.makeText(MainActivity.this, "Tune failed: " + reason, Toast.LENGTH_LONG).show();
                     }
                 });
             } else if (txEngine.isTransmitting()) {
                 txEngine.abort();
+                WaterfallData.get().setTransmitting(false);
                 restoreTransmitPowerAfterTune();
             }
         });
@@ -338,7 +339,7 @@ public final class MainActivity extends AppCompatActivity {
         setUpQsoTabs();
         buildTxMacroRows();
         setUpMenusAndMiniCheckboxes();
-        setUpWaterfall();
+        setUpWaterfallFeed();
         setUpBandSpinner();
         setUpRfPowerSlider();
         setUpAutomationRow();
@@ -542,7 +543,9 @@ public final class MainActivity extends AppCompatActivity {
                 bandActivityDecodes.clear();
                 bandActivityText.setText("");
                 rxFrequencyText.setText("");
-                waterfallView.clear();
+                if (StationSettings.waterfallClearOnBandChange(MainActivity.this)) {
+                    WaterfallData.get().clearHistory();
+                }
 
                 if (rfPowerSlider != null && StationSettings.rememberPowerTransmit(MainActivity.this)) {
                     int remembered = StationSettings.txPowerForBand(MainActivity.this, currentBand.name());
@@ -568,21 +571,19 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     /**
-     * View > Waterfall: real app's WideGraph condensed into one embeddable
-     * strip. Tapping it sets the Rx frequency this port decodes around --
-     * the real "see what's active, pick a clear spot" job a waterfall does,
-     * and (with Settings > General > "Single decode" also on) what narrows
-     * the decode engine's own search window.
+     * View > Waterfall: feeds {@link WaterfallData} (the process-wide store
+     * {@link WaterfallActivity} actually displays -- a separate full-screen
+     * tool for picking a clear frequency, not the main display, same as the
+     * real app's own WideGraph window) and relays its tap-to-pick-a-
+     * frequency callback back into this screen's Rx frequency, same job the
+     * waterfall always did, just now from its own screen.
      */
-    private void setUpWaterfall() {
-        waterfallView = findViewById(R.id.waterfallView);
-        waterfallFreqLabel = findViewById(R.id.waterfallFreqLabel);
-        waterfallContainer = findViewById(R.id.waterfallContainer);
-        waterfallView.configure(3000.0);
-        waterfallContainer.setVisibility(StationSettings.waterfallVisible(this) ? View.VISIBLE : View.GONE);
+    private void setUpWaterfallFeed() {
+        WaterfallData.get().configure(3000.0);
+        WaterfallData.get().setNAvg(StationSettings.waterfallNAvg(this));
         updateWaterfallFreqLabel();
 
-        waterfallView.setOnFrequencySelected(freqHz -> {
+        WaterfallData.get().setFrequencySelectedListener(freqHz -> {
             if (txEngine.isTransmitting() && !StationSettings.txQsyAllowed(this)) {
                 Toast.makeText(this, "Tx frequency changes are blocked while transmitting", Toast.LENGTH_SHORT).show();
                 return;
@@ -592,36 +593,13 @@ public final class MainActivity extends AppCompatActivity {
             engine.setSingleDecode(StationSettings.singleDecode(this), currentRxFrequencyHz);
         });
 
-        engine.setWaterfallListener(db -> runOnUiThread(() -> waterfallView.pushRow(db)));
+        engine.setWaterfallListener(db -> WaterfallData.get().pushRow(db));
         engine.setSingleDecode(StationSettings.singleDecode(this), currentRxFrequencyHz);
-
-        SeekBar zeroSlider = findViewById(R.id.waterfallZeroSlider);
-        SeekBar gainSlider = findViewById(R.id.waterfallGainSlider);
-        SeekBar.OnSeekBarChangeListener onZeroOrGainChanged = new SeekBar.OnSeekBarChangeListener() {
-            @Override
-            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
-                // Slider is 0..100, centered at 50: zero maps to -0.5..+0.5, gain to 0.2..5.0 (log-ish via centered linear is close enough for a contrast knob).
-                float zero = (zeroSlider.getProgress() - 50) / 100f;
-                float gain = 0.2f + (gainSlider.getProgress() / 100f) * 4.8f;
-                waterfallView.setZeroAndGain(zero, gain);
-            }
-
-            @Override
-            public void onStartTrackingTouch(SeekBar seekBar) {
-            }
-
-            @Override
-            public void onStopTrackingTouch(SeekBar seekBar) {
-            }
-        };
-        zeroSlider.setOnSeekBarChangeListener(onZeroOrGainChanged);
-        gainSlider.setOnSeekBarChangeListener(onZeroOrGainChanged);
-
-        findViewById(R.id.btnWaterfallClear).setOnClickListener(v -> waterfallView.clear());
     }
 
     private void updateWaterfallFreqLabel() {
-        waterfallFreqLabel.setText("Tx: " + currentRxFrequencyHz + " Hz");
+        WaterfallData.get().setRxFreqHz(currentRxFrequencyHz);
+        WaterfallData.get().setTxFreqHz(currentRxFrequencyHz);
     }
 
     /** View > Menus and View > Mini also live here as always-reachable bottom checkboxes, mirroring cbMenus/cbMini in the real mainwindow.ui -- toggling Menus can hide the toolbar these live under the overflow of. */
@@ -1095,7 +1073,6 @@ public final class MainActivity extends AppCompatActivity {
     public boolean onPrepareOptionsMenu(Menu menu) {
         menu.findItem(R.id.menu_view_swl_mode).setChecked(StationSettings.swlMode(this));
         menu.findItem(R.id.menu_view_dark_mode).setChecked(StationSettings.darkMode(this));
-        menu.findItem(R.id.menu_view_waterfall).setChecked(StationSettings.waterfallVisible(this));
         return super.onPrepareOptionsMenu(menu);
     }
 
@@ -1133,10 +1110,7 @@ public final class MainActivity extends AppCompatActivity {
             return true;
         }
         if (id == R.id.menu_view_waterfall) {
-            boolean enabled = !item.isChecked();
-            item.setChecked(enabled);
-            StationSettings.setWaterfallVisible(this, enabled);
-            waterfallContainer.setVisibility(enabled ? View.VISIBLE : View.GONE);
+            startActivity(new Intent(this, WaterfallActivity.class));
             return true;
         }
         if (id == R.id.menu_view_dark_mode) {
@@ -1322,6 +1296,7 @@ public final class MainActivity extends AppCompatActivity {
                     @Override
                     public void onTxScheduled(String msg, long startAtEpochMillis) {
                         statusBarText.setText("Tx armed: " + msg);
+                        WaterfallData.get().setTransmitting(true);
                         if (StationSettings.txMessagesToRxWindow(MainActivity.this)) {
                             rxFrequencyText.append("Tx: " + msg + "\n");
                         }
@@ -1330,6 +1305,7 @@ public final class MainActivity extends AppCompatActivity {
                     @Override
                     public void onTxFinished(String msg, boolean watchdogTriggered) {
                         statusBarText.setText(btnMonitor.isChecked() ? "Rx -- monitoring " + currentMode : "Idle");
+                        WaterfallData.get().setTransmitting(false);
                         if (watchdogTriggered) {
                             Toast.makeText(MainActivity.this,
                                     "Tx watchdog force-stopped a stuck transmission", Toast.LENGTH_LONG).show();
@@ -1343,6 +1319,7 @@ public final class MainActivity extends AppCompatActivity {
                     @Override
                     public void onTxError(String reason) {
                         statusBarText.setText(btnMonitor.isChecked() ? "Rx -- monitoring " + currentMode : "Idle");
+                        WaterfallData.get().setTransmitting(false);
                         Toast.makeText(MainActivity.this, "Tx error: " + reason, Toast.LENGTH_LONG).show();
                     }
                 });
