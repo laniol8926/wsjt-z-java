@@ -43,10 +43,12 @@ final class AdifLog {
     static final class Qso {
         final String call;
         final String grid;
+        final String band;
 
-        Qso(String call, String grid) {
+        Qso(String call, String grid, String band) {
             this.call = call;
             this.grid = grid;
+            this.band = band;
         }
     }
 
@@ -105,7 +107,9 @@ final class AdifLog {
             Map<String, String> fields = parseFields(record);
             String call = fields.get("call");
             if (call != null && !call.isEmpty()) {
-                qsos.add(new Qso(call.toUpperCase(Locale.US), fields.getOrDefault("gridsquare", "").toUpperCase(Locale.US)));
+                qsos.add(new Qso(call.toUpperCase(Locale.US),
+                        fields.getOrDefault("gridsquare", "").toUpperCase(Locale.US),
+                        fields.getOrDefault("band", "").toLowerCase(Locale.US)));
             }
         }
         return qsos;

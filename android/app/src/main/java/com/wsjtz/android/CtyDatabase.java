@@ -17,27 +17,41 @@ import java.util.regex.Pattern;
  * under its data directory) -- DXCC entity name + primary prefix per
  * callsign, backing Settings/General's "Show DXCC, grid, and worked-before
  * status" and "Show principal prefix instead of country name" (real app:
- * logbook/AD1CCty.cpp). Zones/continent/lat-lon/WAE/UTC-offset overrides are
- * parsed out but not kept -- this port has no feature that uses them yet.
+ * logbook/AD1CCty.cpp), plus continent/CQ zone/ITU zone backing the main
+ * screen's Filtering tab (New/New-on-band/Continents criteria). Lat-lon/
+ * WAE/UTC-offset overrides are parsed out but not kept -- this port has no
+ * feature that uses them yet.
  */
 final class CtyDatabase {
     static final class Record {
         final String entityName;
         final String primaryPrefix;
+        final String continent;
+        final int cqZone;
+        final int ituZone;
 
-        Record(String entityName, String primaryPrefix) {
+        Record(String entityName, String primaryPrefix, String continent, int cqZone, int ituZone) {
             this.entityName = entityName;
             this.primaryPrefix = primaryPrefix;
+            this.continent = continent;
+            this.cqZone = cqZone;
+            this.ituZone = ituZone;
         }
     }
 
     private static final class Entity {
         final String name;
         final String primaryPrefix;
+        final String continent;
+        final int cqZone;
+        final int ituZone;
 
-        Entity(String name, String primaryPrefix) {
+        Entity(String name, String primaryPrefix, String continent, int cqZone, int ituZone) {
             this.name = name;
             this.primaryPrefix = primaryPrefix;
+            this.continent = continent;
+            this.cqZone = cqZone;
+            this.ituZone = ituZone;
         }
     }
 
@@ -105,7 +119,10 @@ final class CtyDatabase {
             if (primaryPrefix.startsWith("*")) {
                 primaryPrefix = primaryPrefix.substring(1);
             }
-            Entity entity = new Entity(name, primaryPrefix);
+            int cqZone = parseIntOrZero(parts[1]);
+            int ituZone = parseIntOrZero(parts[2]);
+            String continent = parts[3].trim();
+            Entity entity = new Entity(name, primaryPrefix, continent, cqZone, ituZone);
             // First entity wins a primary-prefix collision, matching the real
             // app's hashed_unique index (duplicate emplace is a no-op there).
             entitiesByPrimaryPrefix.putIfAbsent(primaryPrefix, entity);
@@ -164,11 +181,11 @@ final class CtyDatabase {
     /** AD1CCty::lookup: longest-prefix match with exact-call overrides; empty Record if nothing matches. */
     Record lookup(String call) {
         if (call == null || call.isEmpty()) {
-            return new Record("", "");
+            return new Record("", "", "", 0, 0);
         }
         String exactSearch = call.toUpperCase(Locale.US);
         if (exactSearch.endsWith("/MM") || exactSearch.endsWith("/AM")) {
-            return new Record("", "");
+            return new Record("", "", "", 0, 0);
         }
         String searchPrefix = effectivePrefix(exactSearch);
         if (!searchPrefix.equals(exactSearch)) {
@@ -184,7 +201,7 @@ final class CtyDatabase {
             }
             searchPrefix = searchPrefix.substring(0, searchPrefix.length() - 1);
         }
-        return new Record("", "");
+        return new Record("", "", "", 0, 0);
     }
 
     /** AD1CCty::impl::lookup_entity: KG4 2x1/2x3 calls are mainland US, not Guantanamo Bay. */
@@ -199,6 +216,14 @@ final class CtyDatabase {
     }
 
     private static Record toRecord(Entity e) {
-        return new Record(e.name, e.primaryPrefix);
+        return new Record(e.name, e.primaryPrefix, e.continent, e.cqZone, e.ituZone);
+    }
+
+    private static int parseIntOrZero(String s) {
+        try {
+            return Integer.parseInt(s.trim());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 }

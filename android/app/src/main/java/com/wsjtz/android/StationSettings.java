@@ -373,6 +373,66 @@ final class StationSettings {
         prefs(context).edit().putBoolean(KEY_FILTERING_ENABLED, value).apply();
     }
 
+    private static boolean filterFlag(Context context, String key, boolean defaultValue) {
+        return prefs(context).getBoolean(key, defaultValue);
+    }
+
+    private static void setFilterFlag(Context context, String key, boolean value) {
+        prefs(context).edit().putBoolean(key, value).apply();
+    }
+
+    /** Main screen's Filtering tab -- "New"/"New on band" columns (real app: filter_callB4 etc.,
+     * all default false) and "Continents" (filter_c_EU etc., all default true) and "LOTW Only"
+     * (filter_LOTW, default false; see MainActivity's own note -- this port has no real LOTW user
+     * list yet, so this setting is persisted but not actually applied). */
+    static boolean filterNewCall(Context context) { return filterFlag(context, "filter_new_call", false); }
+    static void setFilterNewCall(Context context, boolean v) { setFilterFlag(context, "filter_new_call", v); }
+    static boolean filterNewCallOnBand(Context context) { return filterFlag(context, "filter_new_call_band", false); }
+    static void setFilterNewCallOnBand(Context context, boolean v) { setFilterFlag(context, "filter_new_call_band", v); }
+
+    static boolean filterNewCountry(Context context) { return filterFlag(context, "filter_new_country", false); }
+    static void setFilterNewCountry(Context context, boolean v) { setFilterFlag(context, "filter_new_country", v); }
+    static boolean filterNewCountryOnBand(Context context) { return filterFlag(context, "filter_new_country_band", false); }
+    static void setFilterNewCountryOnBand(Context context, boolean v) { setFilterFlag(context, "filter_new_country_band", v); }
+
+    static boolean filterNewGrid(Context context) { return filterFlag(context, "filter_new_grid", false); }
+    static void setFilterNewGrid(Context context, boolean v) { setFilterFlag(context, "filter_new_grid", v); }
+    static boolean filterNewGridOnBand(Context context) { return filterFlag(context, "filter_new_grid_band", false); }
+    static void setFilterNewGridOnBand(Context context, boolean v) { setFilterFlag(context, "filter_new_grid_band", v); }
+
+    static boolean filterNewContinent(Context context) { return filterFlag(context, "filter_new_continent", false); }
+    static void setFilterNewContinent(Context context, boolean v) { setFilterFlag(context, "filter_new_continent", v); }
+    static boolean filterNewContinentOnBand(Context context) { return filterFlag(context, "filter_new_continent_band", false); }
+    static void setFilterNewContinentOnBand(Context context, boolean v) { setFilterFlag(context, "filter_new_continent_band", v); }
+
+    static boolean filterNewCqZone(Context context) { return filterFlag(context, "filter_new_cqzone", false); }
+    static void setFilterNewCqZone(Context context, boolean v) { setFilterFlag(context, "filter_new_cqzone", v); }
+    static boolean filterNewCqZoneOnBand(Context context) { return filterFlag(context, "filter_new_cqzone_band", false); }
+    static void setFilterNewCqZoneOnBand(Context context, boolean v) { setFilterFlag(context, "filter_new_cqzone_band", v); }
+
+    static boolean filterNewItuZone(Context context) { return filterFlag(context, "filter_new_ituzone", false); }
+    static void setFilterNewItuZone(Context context, boolean v) { setFilterFlag(context, "filter_new_ituzone", v); }
+    static boolean filterNewItuZoneOnBand(Context context) { return filterFlag(context, "filter_new_ituzone_band", false); }
+    static void setFilterNewItuZoneOnBand(Context context, boolean v) { setFilterFlag(context, "filter_new_ituzone_band", v); }
+
+    static boolean filterContinentEu(Context context) { return filterFlag(context, "filter_c_eu", true); }
+    static void setFilterContinentEu(Context context, boolean v) { setFilterFlag(context, "filter_c_eu", v); }
+    static boolean filterContinentAf(Context context) { return filterFlag(context, "filter_c_af", true); }
+    static void setFilterContinentAf(Context context, boolean v) { setFilterFlag(context, "filter_c_af", v); }
+    static boolean filterContinentAs(Context context) { return filterFlag(context, "filter_c_as", true); }
+    static void setFilterContinentAs(Context context, boolean v) { setFilterFlag(context, "filter_c_as", v); }
+    static boolean filterContinentOc(Context context) { return filterFlag(context, "filter_c_oc", true); }
+    static void setFilterContinentOc(Context context, boolean v) { setFilterFlag(context, "filter_c_oc", v); }
+    static boolean filterContinentNa(Context context) { return filterFlag(context, "filter_c_na", true); }
+    static void setFilterContinentNa(Context context, boolean v) { setFilterFlag(context, "filter_c_na", v); }
+    static boolean filterContinentSa(Context context) { return filterFlag(context, "filter_c_sa", true); }
+    static void setFilterContinentSa(Context context, boolean v) { setFilterFlag(context, "filter_c_sa", v); }
+    static boolean filterContinentAn(Context context) { return filterFlag(context, "filter_c_an", true); }
+    static void setFilterContinentAn(Context context, boolean v) { setFilterFlag(context, "filter_c_an", v); }
+
+    static boolean filterLotwOnly(Context context) { return filterFlag(context, "filter_lotw_only", false); }
+    static void setFilterLotwOnly(Context context, boolean v) { setFilterFlag(context, "filter_lotw_only", v); }
+
     /** Real app default: false (Configuration::monitor_off_at_startup_, "MonitorOFF" setting) -- Monitor auto-starts unless this is checked. */
     static boolean monitorOffAtStartup(Context context) {
         return prefs(context).getBoolean(KEY_MONITOR_OFF_AT_STARTUP, false);

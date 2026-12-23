@@ -3047,6 +3047,72 @@ mode's existing (BP-succeeds) decode behavior.
   mode — `Ft8Encode` only derives the tones themselves, for comparing
   against the real `ft8code` tool.
 
+### Phase 19 continued -- the real Filtering tab (New/New-on-band, Continents, LOTW Only)
+
+The Filtering checkbox (`cbFiltering`) had been wired since the Menus/
+Filtering cleanup above, but it only gated the existing Colors-tab-style
+highlighting -- the real app's own Filtering *tab* (New/New-on-band per
+field, Continents, LOTW Only) didn't exist yet. Scoped down to exactly
+what was asked for: New/New-on-band for Call/DXCC/Grid/Continent/CQ
+zone/ITU zone (12 checkboxes), the 7 Continents checkboxes, and LOTW
+Only -- the real app's own CQ Target filtering, minimum-signal-dB
+filtering, Prefix filtering, and "current/last QSO partner"/Auto-Call-
+Next bypasses are all out of scope here.
+
+**Real app semantics researched from source** (`widgets/mainwindow.cpp`'s
+`callsignFiltered()`, `widgets/displaytext.cpp`'s
+`displayDecodedText`, `logbook/logbook.cpp`'s `LogBook::match`):
+the master Filtering checkbox gates everything (nothing is filtered
+with it off, continent filtering included); a filtered line is never
+hidden from Band Activity -- it's shown with a trailing `[F]` marker
+appended to the line, same as the real app's
+`leftJustifyAppendage(message, "[F]")`; the real practical effect of
+filtering is gating the auto-sequencer (this port: `maybeAutoCall`, the
+first-decoded-CQ auto-reply), not hiding decodes. An unknown DXCC
+entity (lookup failed) is treated as "already worked" for every New/
+New-on-band criterion, so a bogus/unrecognized callsign is never
+flagged as excitingly new. Confirmed real shipped defaults from the
+same file's settings load/save code: all 12 New/New-on-band checkboxes
+default off, all 7 Continents checkboxes default on, LOTW Only
+defaults off.
+
+**Data layer**: `CtyDatabase`'s `Record`/`Entity` now also carry
+`continent`/`cqZone`/`ituZone`, parsed from `cty.dat`'s already-used
+field layout (`Name:CQzone:ITUzone:Continent:...:PrimaryPrefix:`).
+`AdifLog.Qso` gained a `band` field (the ADIF `band` field was already
+written on every `append()`, just never read back). New
+`WorkedIndex` class holds all-time + per-band `Set`s for calls/grids/
+countries/continents/CQ zones/ITU zones, built from the exact same
+`AdifLog.readAll()` loop `MainActivity.refreshWorkedIndex()` already
+ran for the pre-existing Colors-tab worked-before sets (no duplicate
+ADIF parsing) -- its `match()` returns all 12 real-app-equivalent
+booleans (callB4, callB4onBand, countryB4, countryB4onBand, ...) in one
+call.
+
+**LOTW Only** is a real, honest gap: this port has no LOTW user list
+anywhere (confirmed via grep), and literally applying "not in LOTW" to
+an always-empty list would filter out every single decode -- worse
+than not applying it at all. The checkbox is built and persisted like
+every other one, but `MainActivity.isFiltered()` deliberately never
+checks it; the Filtering tab's own placeholder text says so in-app.
+
+**UI**: `qsoFilteringPage` in both `activity_main.xml` and
+`layout-land/activity_main.xml` went from a `not_yet_implemented`
+placeholder to real static content -- one compact row per New/New-on-
+band field (a field-name label plus "New"/"On band" checkboxes side by
+side, instead of the real app's two separate full columns, to fit a
+phone), then the 7 Continents checkboxes, then LOTW Only with its
+no-op explanation. Bound in a new `MainActivity.setUpFilteringTab()`,
+persisted via ~20 new `StationSettings` boolean keys.
+
+**Verified live** on the real phone against the real mcHF, with actual
+over-the-air FT8 decodes present: unchecking the Continents tab's
+Europe checkbox immediately tagged live European decodes (`F4DIA`,
+`OE1TOA`) with a trailing `[F]` in Band Activity, and re-checking it
+immediately cleared the tag on the next render -- confirming the whole
+pipeline (CtyDatabase continent lookup -> `isFiltered` -> re-render)
+works end to end, not just against unit fixtures.
+
 ## Building
 
 ```

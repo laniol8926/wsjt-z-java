@@ -144,13 +144,17 @@ public final class MainActivity extends AppCompatActivity {
     private static final long IGNORE_LIST_RESET_CHECK_MS = 15000;
 
     // Built from AdifLog.readAll() -- Settings/Colors' New Call/New Grid/Worked B4 highlighting.
+    // Deliberately "ever worked", not per-band -- a simpler, coarser notion than the Filtering
+    // tab's own New-on-band criteria below, which does need the per-band breakdown.
     private final Set<String> workedCalls = new HashSet<>();
     private final Set<String> workedGrids = new HashSet<>();
     // Built alongside workedCalls -- Settings/General's "Show DXCC, grid, and
     // worked-before status": DXCC entity names already in the log, keyed by
-    // CtyDatabase.lookup()'s own entity_name (this port has no per-band/mode
-    // log fields, so "worked before" here means "ever", not "on this band").
+    // CtyDatabase.lookup()'s own entity_name.
     private final Set<String> workedCountries = new HashSet<>();
+    // Main screen's Filtering tab (New/New-on-band/Continents criteria) -- a separate, richer
+    // index than the three sets above, with per-band breakdowns and continent/zone tracking.
+    private final WorkedIndex workedIndex = new WorkedIndex();
     private CtyDatabase ctyDatabase;
 
     @Override
@@ -417,6 +421,7 @@ public final class MainActivity extends AppCompatActivity {
         setUpQsoTabs();
         buildTxMacroRows();
         setUpMenusAndMiniCheckboxes();
+        setUpFilteringTab();
         setUpWaterfallFeed();
         setUpBandSpinner();
         setUpRfPowerSlider();
@@ -795,15 +800,17 @@ public final class MainActivity extends AppCompatActivity {
         workedCalls.clear();
         workedGrids.clear();
         workedCountries.clear();
+        workedIndex.clear();
         for (AdifLog.Qso qso : AdifLog.readAll(this)) {
             workedCalls.add(qso.call);
             if (!qso.grid.isEmpty()) {
                 workedGrids.add(qso.grid);
             }
-            String entityName = ctyDatabase.lookup(qso.call).entityName;
-            if (!entityName.isEmpty()) {
-                workedCountries.add(entityName);
+            CtyDatabase.Record record = ctyDatabase.lookup(qso.call);
+            if (!record.entityName.isEmpty()) {
+                workedCountries.add(record.entityName);
             }
+            workedIndex.add(qso.call, qso.grid, record, qso.band);
         }
     }
 
@@ -1016,6 +1023,11 @@ public final class MainActivity extends AppCompatActivity {
         if (caller == null) {
             return;
         }
+        // The real, practical point of the Filtering tab: don't auto-reply to a CQ that's already
+        // worked/excluded by the user's own New/New-on-band/Continents criteria.
+        if (isFiltered(caller, extractGrid(decode.message), currentBand == null ? "" : currentBand.adifBand())) {
+            return;
+        }
         dxCallEditText.setText(caller);
         selectTxSlot(1); // Tx2: reply to their CQ
         Toast.makeText(this, "Auto Call: calling " + caller, Toast.LENGTH_SHORT).show();
@@ -1091,6 +1103,7 @@ public final class MainActivity extends AppCompatActivity {
         boolean miles = StationSettings.miles(this);
         boolean showDxcc = StationSettings.showDxcc(this);
         boolean principalPrefix = StationSettings.principalPrefix(this);
+        String currentAdifBand = currentBand == null ? "" : currentBand.adifBand();
 
         SpannableStringBuilder sb = new SpannableStringBuilder();
         String lastHhmmss = null;
@@ -1104,14 +1117,14 @@ public final class MainActivity extends AppCompatActivity {
             int lineStart = sb.length();
             sb.append(d.formatLine());
             String call = extractCallsign(d.message, myCall);
+            String grid = extractGrid(d.message);
             // Real app (mainwindow.cpp): distance/bearing to the decoded station is
             // its own column, independent of the Filtering-gated highlight colors
             // below -- computed from our own grid and whatever grid the decode
             // itself reports, so it's only ever shown for grid-bearing messages.
             if (showDistance || showBearing) {
-                String theirGrid = extractGrid(d.message);
-                if (theirGrid != null && !myGrid.isEmpty()) {
-                    String distance = GridLocator.format(myGrid, theirGrid, showDistance, showBearing, miles);
+                if (grid != null && !myGrid.isEmpty()) {
+                    String distance = GridLocator.format(myGrid, grid, showDistance, showBearing, miles);
                     if (!distance.isEmpty()) {
                         sb.append("  ").append(distance);
                     }
@@ -1132,6 +1145,12 @@ public final class MainActivity extends AppCompatActivity {
                     }
                 }
             }
+            // Real app (displaytext.cpp): a filtered line still shows, tagged "[F]" rather than
+            // hidden -- callsignFiltered() itself also gates the auto-sequencer (see
+            // maybeAutoCall), which is the feature's actual practical point.
+            if (isFiltered(call, grid, currentAdifBand)) {
+                sb.append(" [F]");
+            }
             int lineEnd = sb.length();
             sb.append('\n');
             lastHhmmss = d.hhmmss;
@@ -1145,7 +1164,6 @@ public final class MainActivity extends AppCompatActivity {
             if (filteringEnabled) {
                 if (call != null) {
                     boolean newCall = !workedCalls.contains(call);
-                    String grid = extractGrid(d.message);
                     boolean newGrid = grid != null && !workedGrids.contains(grid);
                     if (highlightNewCall && newCall) {
                         color = COLOR_NEW_CALL;
@@ -1209,6 +1227,53 @@ public final class MainActivity extends AppCompatActivity {
             }
         }
         return null;
+    }
+
+    /**
+     * Main screen's Filtering tab -- real app's {@code callsignFiltered()}, scoped to this port's
+     * New/New-on-band and Continents criteria (CQ Target/Prefix/min-dB filtering, and the
+     * "current/last QSO partner" and "Auto Call Next" bypasses, are all out of scope here; LOTW
+     * Only is persisted but never applied -- this port has no real LOTW user list, and literally
+     * applying it against an empty list would filter out every single decode, which is worse than
+     * not applying it at all). Gated on the master Filtering checkbox exactly like the real app
+     * ({@code if (!ui->cb_filtering->isChecked()) return false;}) -- continent filtering included,
+     * not just New/New-on-band.
+     */
+    private boolean isFiltered(String call, String grid, String band) {
+        if (call == null || !StationSettings.filteringEnabled(this)) {
+            return false;
+        }
+        CtyDatabase.Record record = ctyDatabase.lookup(call);
+        if (!record.continent.isEmpty()) {
+            boolean continentAllowed;
+            switch (record.continent) {
+                case "EU": continentAllowed = StationSettings.filterContinentEu(this); break;
+                case "AF": continentAllowed = StationSettings.filterContinentAf(this); break;
+                case "AS": continentAllowed = StationSettings.filterContinentAs(this); break;
+                case "OC": continentAllowed = StationSettings.filterContinentOc(this); break;
+                case "NA": continentAllowed = StationSettings.filterContinentNa(this); break;
+                case "SA": continentAllowed = StationSettings.filterContinentSa(this); break;
+                case "AN": continentAllowed = StationSettings.filterContinentAn(this); break;
+                default: continentAllowed = true;
+            }
+            if (!continentAllowed) {
+                return true;
+            }
+        }
+        WorkedIndex.Match match = workedIndex.match(call, grid == null ? "" : grid, record, band);
+        if (StationSettings.filterNewCall(this) && match.callB4) return true;
+        if (StationSettings.filterNewCallOnBand(this) && match.callB4onBand) return true;
+        if (StationSettings.filterNewCountry(this) && match.countryB4) return true;
+        if (StationSettings.filterNewCountryOnBand(this) && match.countryB4onBand) return true;
+        if (StationSettings.filterNewGrid(this) && match.gridB4) return true;
+        if (StationSettings.filterNewGridOnBand(this) && match.gridB4onBand) return true;
+        if (StationSettings.filterNewContinent(this) && match.continentB4) return true;
+        if (StationSettings.filterNewContinentOnBand(this) && match.continentB4onBand) return true;
+        if (StationSettings.filterNewCqZone(this) && match.cqZoneB4) return true;
+        if (StationSettings.filterNewCqZoneOnBand(this) && match.cqZoneB4onBand) return true;
+        if (StationSettings.filterNewItuZone(this) && match.ituZoneB4) return true;
+        if (StationSettings.filterNewItuZoneOnBand(this) && match.ituZoneB4onBand) return true;
+        return false;
     }
 
     /** Settings/Colors' "CQ in message" (+ "Highlight also messages with 73 or RR73"): matches displaytext.cpp's CQcall detection (message.contains(" CQ "/" CQDX "/" QRZ "), or a bare 73/RR73 reply when that extra setting is on). */
@@ -1384,6 +1449,43 @@ public final class MainActivity extends AppCompatActivity {
 
             @Override
             public void onTabReselected(TabLayout.Tab tab) {}
+        });
+    }
+
+    /** Main screen's Filtering tab -- New/New-on-band, Continents, LOTW Only checkboxes; see {@link #isFiltered}. */
+    private void setUpFilteringTab() {
+        bindFilterCheckbox(R.id.cbNewCall, StationSettings.filterNewCall(this), StationSettings::setFilterNewCall);
+        bindFilterCheckbox(R.id.cbNewCallBand, StationSettings.filterNewCallOnBand(this), StationSettings::setFilterNewCallOnBand);
+        bindFilterCheckbox(R.id.cbNewCountry, StationSettings.filterNewCountry(this), StationSettings::setFilterNewCountry);
+        bindFilterCheckbox(R.id.cbNewCountryBand, StationSettings.filterNewCountryOnBand(this), StationSettings::setFilterNewCountryOnBand);
+        bindFilterCheckbox(R.id.cbNewGrid, StationSettings.filterNewGrid(this), StationSettings::setFilterNewGrid);
+        bindFilterCheckbox(R.id.cbNewGridBand, StationSettings.filterNewGridOnBand(this), StationSettings::setFilterNewGridOnBand);
+        bindFilterCheckbox(R.id.cbNewContinent, StationSettings.filterNewContinent(this), StationSettings::setFilterNewContinent);
+        bindFilterCheckbox(R.id.cbNewContinentBand, StationSettings.filterNewContinentOnBand(this), StationSettings::setFilterNewContinentOnBand);
+        bindFilterCheckbox(R.id.cbNewCqZone, StationSettings.filterNewCqZone(this), StationSettings::setFilterNewCqZone);
+        bindFilterCheckbox(R.id.cbNewCqZoneBand, StationSettings.filterNewCqZoneOnBand(this), StationSettings::setFilterNewCqZoneOnBand);
+        bindFilterCheckbox(R.id.cbNewItuZone, StationSettings.filterNewItuZone(this), StationSettings::setFilterNewItuZone);
+        bindFilterCheckbox(R.id.cbNewItuZoneBand, StationSettings.filterNewItuZoneOnBand(this), StationSettings::setFilterNewItuZoneOnBand);
+        bindFilterCheckbox(R.id.cbContEu, StationSettings.filterContinentEu(this), StationSettings::setFilterContinentEu);
+        bindFilterCheckbox(R.id.cbContAf, StationSettings.filterContinentAf(this), StationSettings::setFilterContinentAf);
+        bindFilterCheckbox(R.id.cbContAs, StationSettings.filterContinentAs(this), StationSettings::setFilterContinentAs);
+        bindFilterCheckbox(R.id.cbContOc, StationSettings.filterContinentOc(this), StationSettings::setFilterContinentOc);
+        bindFilterCheckbox(R.id.cbContNa, StationSettings.filterContinentNa(this), StationSettings::setFilterContinentNa);
+        bindFilterCheckbox(R.id.cbContSa, StationSettings.filterContinentSa(this), StationSettings::setFilterContinentSa);
+        bindFilterCheckbox(R.id.cbContAn, StationSettings.filterContinentAn(this), StationSettings::setFilterContinentAn);
+        bindFilterCheckbox(R.id.cbLotwOnly, StationSettings.filterLotwOnly(this), StationSettings::setFilterLotwOnly);
+    }
+
+    private interface FilterSetter {
+        void set(MainActivity context, boolean value);
+    }
+
+    private void bindFilterCheckbox(int viewId, boolean initial, FilterSetter setter) {
+        CheckBox checkBox = findViewById(viewId);
+        checkBox.setChecked(initial);
+        checkBox.setOnCheckedChangeListener((button, checked) -> {
+            setter.set(this, checked);
+            renderBandActivity();
         });
     }
 
