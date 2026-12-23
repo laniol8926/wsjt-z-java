@@ -79,6 +79,7 @@ final class StationSettings {
     private static final String KEY_AUTO_CQ = "auto_cq";
     private static final String KEY_AUTO_CALL = "auto_call";
     private static final String KEY_HOLD_TX_FREQ = "hold_tx_freq";
+    private static final String KEY_SEND_RR73 = "send_rr73";
     private static final String KEY_TX_FIRST = "tx_first";
 
     // Waterfall (WaterfallActivity / widegraph.ui parity) -- see that class's own doc comment.
@@ -665,6 +666,15 @@ final class StationSettings {
     }
     static void setHoldTxFreq(Context context, boolean value) {
         prefs(context).edit().putBoolean(KEY_HOLD_TX_FREQ, value).apply();
+    }
+
+    /** Real app: m_send_RR73, toggled by double-clicking txrb4/txb4 -- here, double-tapping the Tx5
+     * radio button (this port's Tx5 carries the real app's combined Tx4 "RRR"/"RR73" message). */
+    static boolean sendRr73(Context context) {
+        return prefs(context).getBoolean(KEY_SEND_RR73, false);
+    }
+    static void setSendRr73(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_SEND_RR73, value).apply();
     }
 
     /** Main screen's "Tx even/1st" checkbox: constrains Tx to even-numbered (vs. odd) UTC slot indices. */

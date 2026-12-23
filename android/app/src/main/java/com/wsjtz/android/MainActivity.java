@@ -791,13 +791,22 @@ public final class MainActivity extends AppCompatActivity {
         String callText = call.isEmpty() ? "MYCALL" : call;
         String gridText = grid.isEmpty() ? "GRID" : grid;
         String dxCallText = dxCall.isEmpty() ? "CALL" : dxCall;
+        boolean sendRr73 = StationSettings.sendRr73(this);
         for (int i = 0; i < txMacroEditTexts.size(); i++) {
-            String text = TX_TEMPLATES[i]
+            String template = (i == 4 && sendRr73) ? TX_TEMPLATES[i].replace("RRR", "RR73") : TX_TEMPLATES[i];
+            String text = template
                     .replaceAll("\\bMYCALL\\b", callText)
                     .replaceAll("\\bGRID\\b", gridText)
                     .replaceAll("\\bCALL\\b", dxCallText);
             txMacroEditTexts.get(i).setText(text);
         }
+    }
+
+    /** Double-tapping the Tx5 radio button: real app's m_send_RR73 toggle (double-click txrb4/txb4),
+     * translated to this port's single combined "RRR"/"RR73" slot. */
+    private void toggleSendRr73() {
+        StationSettings.setSendRr73(this, !StationSettings.sendRr73(this));
+        refreshTxMacroText();
     }
 
     private void stopMonitoring() {
@@ -1282,6 +1291,22 @@ public final class MainActivity extends AppCompatActivity {
             }
             txRadioButtons.add(radioButton);
             radioButton.setOnClickListener(v -> selectTxSlot(txIndex));
+            if (txNumber == 5) {
+                // Real app: double-clicking txrb4 toggles RRR/RR73 (on_txrb4_doubleClicked).
+                // Layered on top of, not instead of, the slot-select click above -- same
+                // non-destructive pattern as Band Activity's tap-to-track gesture detector.
+                GestureDetector rr73Detector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+                    @Override
+                    public boolean onDoubleTap(MotionEvent e) {
+                        toggleSendRr73();
+                        return true;
+                    }
+                });
+                radioButton.setOnTouchListener((v, event) -> {
+                    rr73Detector.onTouchEvent(event);
+                    return false;
+                });
+            }
             row.addView(radioButton);
 
             EditText editText = new EditText(this);

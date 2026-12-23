@@ -2091,6 +2091,41 @@ screen it was opened from); only the separate Poll Interval field
 really is still unwired, so the note was corrected to say that instead
 of describing a bug that no longer exists.
 
+### Phase 19 continued — Tx5's RRR/RR73 toggle
+
+The user flagged this directly: clicking Tx5 was supposed to flip its
+message between "RRR" and "RR73," and didn't. The real app's own
+behavior (`on_txrb4_doubleClicked`/`on_txb4_doubleClicked` in
+`mainwindow.cpp`) is narrower than that: a single click on Tx4 (the
+real app's dedicated RRR slot) just selects it, same as any other Tx
+slot; it's specifically a *double*-click on either the Tx4 radio
+button or its Send button that flips `m_send_RR73` and regenerates
+every Tx message. This port collapses the real app's separate Tx4
+("RRR")/Tx5 ("...73") slots into one Tx5 ("CALL MYCALL RRR") slot, so
+the equivalent gesture lives there instead -- this port had never
+wired any version of that toggle at all, static `TX_TEMPLATES` had no
+mechanism to ever become anything but "RRR".
+
+Added `StationSettings.sendRr73`, a `toggleSendRr73()` that flips it
+and calls the existing `refreshTxMacroText()`, and a `GestureDetector`
+on the Tx5 radio button for the double-tap (touchscreen equivalent of
+the real app's double-click) -- layered on top of, not instead of, the
+existing single-tap slot-select click, same non-destructive pattern
+already used for Band Activity's tap-to-track gesture. Deliberately
+scoped to the radio button only, not the Send button too (the real app
+wires both) -- double-tapping Send would also fire two real
+transmissions, an unwanted side effect this port doesn't need to take
+on for a toggle gesture. `refreshTxMacroText()` substitutes "RR73" for
+"RRR" in the Tx5 slot specifically, so the flag persists across any
+later refresh (DX Call changes, rotation, Settings round-trips) instead
+of being blown away by the next template rebuild.
+
+Verified via two real `adb shell input tap` events fired in a single
+shell call (separate `adb` invocations are too slow apart to register
+as one double-tap) and `uiautomator dump`: the Tx5 field read "CALL
+AI5II RRR", flipped to "CALL AI5II RR73" after one double-tap, and back
+to "CALL AI5II RRR" after a second.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against
