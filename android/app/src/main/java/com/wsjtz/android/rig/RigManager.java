@@ -43,6 +43,44 @@ public final class RigManager {
     /** HAMLIB carries whichever {@code RIG_MODEL_*} id the user picked from {@link #listHamlibRigs}, not a fixed choice -- see {@link #connect}. */
     public enum ProtocolType { YAESU_FT817, KENWOOD, HAMLIB }
 
+    /** How PTT is actually keyed -- independent of which CAT dialect (if any) controls frequency. VOX: no
+     * action at all, the radio's own VOX keys off the audio. CAT: the connected {@link RigProtocol}'s own
+     * {@code setPtt} (this port's original, only behavior). DTR/RTS: toggle that RS-232 control line on the
+     * same open serial port directly -- real hardware interface units commonly wire PTT this way instead of
+     * (or in addition to) a CAT command. */
+    public enum PttMethod { VOX, CAT, DTR, RTS }
+
+    /** Real app: Handshake dropdown (Default/None/XonXoff/Hardware) -- Default here just means None, since
+     * there's no OS-level serial default distinct from an explicit choice on Android/USB. */
+    public enum Handshake { NONE, XONXOFF, HARDWARE }
+
+    /** A permanent idle-state override for a control line, independent of PTT method -- real app's "Force
+     * Control Lines": some interfaces need DTR or RTS held at a fixed level the whole session (e.g. as a
+     * bias/power line for a level converter), separate from whichever line (if any) is also toggled for PTT. */
+    public enum ForceLine { DEFAULT, HIGH, LOW }
+
+    /** Everything about the serial port itself, as opposed to which CAT dialect/model runs over it. */
+    public static final class SerialConfig {
+        public final int baudRate;
+        public final int dataBits;
+        public final int stopBits;
+        public final Handshake handshake;
+        public final ForceLine forceDtr;
+        public final ForceLine forceRts;
+        public final PttMethod pttMethod;
+
+        public SerialConfig(int baudRate, int dataBits, int stopBits, Handshake handshake,
+                ForceLine forceDtr, ForceLine forceRts, PttMethod pttMethod) {
+            this.baudRate = baudRate;
+            this.dataBits = dataBits;
+            this.stopBits = stopBits;
+            this.handshake = handshake;
+            this.forceDtr = forceDtr;
+            this.forceRts = forceRts;
+            this.pttMethod = pttMethod;
+        }
+    }
+
     private static final String ACTION_USB_PERMISSION = "com.wsjtz.android.rig.USB_PERMISSION";
     private static final long PTT_TEST_KEY_DOWN_MS = 1000;
     private static final long PTT_WATCHDOG_MS = 2500;
@@ -104,6 +142,7 @@ public final class RigManager {
 
     private UsbSerialPort openPort;
     private volatile RigProtocol protocol; // read from TxEngine's own Tx thread, written on ioExecutor -- must be visible across both
+    private volatile PttMethod pttMethod = PttMethod.CAT; // same visibility need as protocol -- read from TxEngine's thread
     private Runnable pttWatchdog;
 
     public RigManager(Context context) {
@@ -128,26 +167,26 @@ public final class RigManager {
         return protocol != null;
     }
 
-    public void connect(UsbDevice device, ProtocolType protocolType, int baudRate, ResultCallback<Void> callback) {
-        connect(device, protocolType, baudRate, 0, callback);
+    public void connect(UsbDevice device, ProtocolType protocolType, SerialConfig config, ResultCallback<Void> callback) {
+        connect(device, protocolType, config, 0, callback);
     }
 
     /** @param hamlibModelId one of {@link #listHamlibRigs}'s {@code modelId}s -- ignored unless {@code protocolType} is {@link ProtocolType#HAMLIB}. */
-    public void connect(UsbDevice device, ProtocolType protocolType, int baudRate, int hamlibModelId, ResultCallback<Void> callback) {
+    public void connect(UsbDevice device, ProtocolType protocolType, SerialConfig config, int hamlibModelId, ResultCallback<Void> callback) {
         UsbSerialDriver driver = UsbSerialProber.getDefaultProber().probeDevice(device);
         if (driver == null) {
             callback.onError("No USB serial driver recognizes this device");
             return;
         }
         if (usbManager.hasPermission(device)) {
-            openAndConnect(driver, protocolType, baudRate, hamlibModelId, callback);
+            openAndConnect(driver, protocolType, config, hamlibModelId, callback);
         } else {
-            requestPermissionThenConnect(device, driver, protocolType, baudRate, hamlibModelId, callback);
+            requestPermissionThenConnect(device, driver, protocolType, config, hamlibModelId, callback);
         }
     }
 
     private void requestPermissionThenConnect(UsbDevice device, UsbSerialDriver driver,
-            ProtocolType protocolType, int baudRate, int hamlibModelId, ResultCallback<Void> callback) {
+            ProtocolType protocolType, SerialConfig config, int hamlibModelId, ResultCallback<Void> callback) {
         PendingIntent permissionIntent = PendingIntent.getBroadcast(
                 appContext, 0, new Intent(ACTION_USB_PERMISSION), PendingIntent.FLAG_MUTABLE);
         BroadcastReceiver receiver = new BroadcastReceiver() {
@@ -155,7 +194,7 @@ public final class RigManager {
             public void onReceive(Context context, Intent intent) {
                 appContext.unregisterReceiver(this);
                 if (intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)) {
-                    openAndConnect(driver, protocolType, baudRate, hamlibModelId, callback);
+                    openAndConnect(driver, protocolType, config, hamlibModelId, callback);
                 } else {
                     callback.onError("USB permission denied");
                 }
@@ -166,7 +205,7 @@ public final class RigManager {
         usbManager.requestPermission(device, permissionIntent);
     }
 
-    private void openAndConnect(UsbSerialDriver driver, ProtocolType protocolType, int baudRate,
+    private void openAndConnect(UsbSerialDriver driver, ProtocolType protocolType, SerialConfig config,
             int hamlibModelId, ResultCallback<Void> callback) {
         ioExecutor.execute(() -> {
             try {
@@ -177,8 +216,23 @@ public final class RigManager {
                 }
                 UsbSerialPort port = driver.getPorts().get(0);
                 port.open(connection);
-                port.setParameters(baudRate, UsbSerialPort.DATABITS_8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE);
+                int dataBits = config.dataBits == 7 ? UsbSerialPort.DATABITS_7 : UsbSerialPort.DATABITS_8;
+                int stopBits = config.stopBits == 2 ? UsbSerialPort.STOPBITS_2 : UsbSerialPort.STOPBITS_1;
+                port.setParameters(config.baudRate, dataBits, stopBits, UsbSerialPort.PARITY_NONE);
+                try {
+                    port.setFlowControl(toFlowControl(config.handshake));
+                } catch (UnsupportedOperationException | IOException ignored) {
+                    // Not every USB-serial chipset supports every flow control mode -- same
+                    // looseness the real app has here (Handshake is a best-effort request).
+                }
+                if (config.forceDtr != ForceLine.DEFAULT) {
+                    port.setDTR(config.forceDtr == ForceLine.HIGH);
+                }
+                if (config.forceRts != ForceLine.DEFAULT) {
+                    port.setRTS(config.forceRts == ForceLine.HIGH);
+                }
                 openPort = port;
+                pttMethod = config.pttMethod;
                 switch (protocolType) {
                     case YAESU_FT817:
                         protocol = new YaesuFt817Protocol(new UsbSerialRigIo(port));
@@ -197,12 +251,23 @@ public final class RigManager {
         });
     }
 
+    private static UsbSerialPort.FlowControl toFlowControl(Handshake handshake) {
+        switch (handshake) {
+            case XONXOFF:
+                return UsbSerialPort.FlowControl.XON_XOFF;
+            case HARDWARE:
+                return UsbSerialPort.FlowControl.RTS_CTS;
+            default:
+                return UsbSerialPort.FlowControl.NONE;
+        }
+    }
+
     public void disconnect() {
         disarmPttWatchdog();
         ioExecutor.execute(() -> {
             if (protocol != null) {
                 try {
-                    protocol.setPtt(false); // never leave disconnecting while keyed
+                    applyPtt(false); // never leave disconnecting while keyed, whatever the PTT method
                 } catch (IOException ignored) {
                 }
                 protocol.close();
@@ -290,33 +355,59 @@ public final class RigManager {
      * the entire keyed window regardless of what happens in between.
      */
     public void testPtt(ResultCallback<Void> callback) {
-        RigProtocol current = protocol;
-        if (current == null) {
+        if (protocol == null) {
             callback.onError("Not connected");
             return;
         }
-        armPttWatchdog(current);
+        armPttWatchdog();
         ioExecutor.execute(() -> {
             try {
-                current.setPtt(true);
+                applyPtt(true);
                 try {
                     Thread.sleep(PTT_TEST_KEY_DOWN_MS);
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 }
-                current.setPtt(false);
+                applyPtt(false);
                 disarmPttWatchdog();
                 postResult(callback, null);
             } catch (IOException e) {
                 // Key-down may have already gone out; try once more to unkey before reporting.
                 try {
-                    current.setPtt(false);
+                    applyPtt(false);
                 } catch (IOException ignored) {
                 }
                 disarmPttWatchdog();
                 postError(callback, "PTT test failed: " + e.getMessage());
             }
         });
+    }
+
+    /** Dispatches a key/unkey to whichever {@link PttMethod} the current connection was configured
+     * with -- VOX does nothing at all (the radio's own VOX keys off the audio alone), CAT delegates
+     * to the connected {@link RigProtocol}, DTR/RTS toggle that control line on the same open port. */
+    private void applyPtt(boolean on) throws IOException {
+        switch (pttMethod) {
+            case VOX:
+                break;
+            case DTR:
+                if (openPort != null) {
+                    openPort.setDTR(on);
+                }
+                break;
+            case RTS:
+                if (openPort != null) {
+                    openPort.setRTS(on);
+                }
+                break;
+            case CAT:
+            default:
+                RigProtocol current = protocol;
+                if (current != null) {
+                    current.setPtt(on);
+                }
+                break;
+        }
     }
 
     /**
@@ -331,11 +422,10 @@ public final class RigManager {
      * not as an error.
      */
     public boolean setPttForTx(boolean on) throws IOException {
-        RigProtocol current = protocol;
-        if (current == null) {
+        if (protocol == null) {
             return false;
         }
-        current.setPtt(on);
+        applyPtt(on);
         return true;
     }
 
@@ -349,23 +439,22 @@ public final class RigManager {
     }
 
     private void armPttWatchdogDelay(long delayMs) {
-        RigProtocol current = protocol;
-        if (current == null) {
+        if (protocol == null) {
             return;
         }
         pttWatchdog = () -> ioExecutor.execute(() -> {
             try {
-                current.setPtt(false);
+                applyPtt(false); // whatever the PTT method -- a stuck DTR/RTS key-down is the same failure class this guards against
             } catch (IOException ignored) {
             }
         });
         mainHandler.postDelayed(pttWatchdog, delayMs);
     }
 
-    private void armPttWatchdog(RigProtocol current) {
+    private void armPttWatchdog() {
         pttWatchdog = () -> ioExecutor.execute(() -> {
             try {
-                current.setPtt(false);
+                applyPtt(false);
             } catch (IOException ignored) {
             }
         });

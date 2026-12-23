@@ -52,6 +52,12 @@ final class StationSettings {
     private static final String KEY_IGNORE_LIST_LAST_RESET = "ignore_list_last_reset";
     private static final String KEY_RIG_PROTOCOL = "rig_protocol";
     private static final String KEY_RIG_BAUD_RATE = "rig_baud_rate";
+    private static final String KEY_RIG_DATA_BITS = "rig_data_bits";
+    private static final String KEY_RIG_STOP_BITS = "rig_stop_bits";
+    private static final String KEY_RIG_HANDSHAKE = "rig_handshake";
+    private static final String KEY_RIG_FORCE_DTR = "rig_force_dtr";
+    private static final String KEY_RIG_FORCE_RTS = "rig_force_rts";
+    private static final String KEY_RIG_PTT_METHOD = "rig_ptt_method";
     private static final String KEY_RIG_POLL_INTERVAL_SECONDS = "rig_poll_interval_seconds";
     private static final String KEY_DX_CALL = "dx_call";
     private static final String KEY_TX_TO_RX_WINDOW = "tx_to_rx_window";
@@ -106,6 +112,22 @@ final class StationSettings {
     static final int RIG_PROTOCOL_HAMLIB = 2;
     static final int DEFAULT_RIG_BAUD_RATE = 38400;
     static final int DEFAULT_RIG_POLL_INTERVAL_SECONDS = 8;
+
+    /** {@link #rigHandshake}'s persisted values -- matches {@code UsbSerialPort.FlowControl}'s relevant subset. */
+    static final int RIG_HANDSHAKE_NONE = 0;
+    static final int RIG_HANDSHAKE_XONXOFF = 1;
+    static final int RIG_HANDSHAKE_HARDWARE = 2;
+
+    /** {@link #rigForceDtr}/{@link #rigForceRts}'s persisted values: leave the line alone, or force it permanently high/low. */
+    static final int RIG_FORCE_LINE_DEFAULT = 0;
+    static final int RIG_FORCE_LINE_HIGH = 1;
+    static final int RIG_FORCE_LINE_LOW = 2;
+
+    /** {@link #rigPttMethod}'s persisted values -- matches {@code RigManager.PttMethod} ordinals. Default CAT, preserving every existing connection's prior (and only) behavior. */
+    static final int RIG_PTT_METHOD_VOX = 0;
+    static final int RIG_PTT_METHOD_CAT = 1;
+    static final int RIG_PTT_METHOD_DTR = 2;
+    static final int RIG_PTT_METHOD_RTS = 3;
 
     private StationSettings() {}
 
@@ -526,6 +548,54 @@ final class StationSettings {
 
     static void setRigBaudRate(Context context, int baudRate) {
         prefs(context).edit().putInt(KEY_RIG_BAUD_RATE, baudRate).apply();
+    }
+
+    /** 7 or 8. */
+    static int rigDataBits(Context context) {
+        return prefs(context).getInt(KEY_RIG_DATA_BITS, 8);
+    }
+    static void setRigDataBits(Context context, int dataBits) {
+        prefs(context).edit().putInt(KEY_RIG_DATA_BITS, dataBits).apply();
+    }
+
+    /** 1 or 2. */
+    static int rigStopBits(Context context) {
+        return prefs(context).getInt(KEY_RIG_STOP_BITS, 1);
+    }
+    static void setRigStopBits(Context context, int stopBits) {
+        prefs(context).edit().putInt(KEY_RIG_STOP_BITS, stopBits).apply();
+    }
+
+    /** One of {@code RIG_HANDSHAKE_*}. */
+    static int rigHandshake(Context context) {
+        return prefs(context).getInt(KEY_RIG_HANDSHAKE, RIG_HANDSHAKE_NONE);
+    }
+    static void setRigHandshake(Context context, int handshake) {
+        prefs(context).edit().putInt(KEY_RIG_HANDSHAKE, handshake).apply();
+    }
+
+    /** One of {@code RIG_FORCE_LINE_*} -- a permanent idle-state override, independent of PTT method. */
+    static int rigForceDtr(Context context) {
+        return prefs(context).getInt(KEY_RIG_FORCE_DTR, RIG_FORCE_LINE_DEFAULT);
+    }
+    static void setRigForceDtr(Context context, int value) {
+        prefs(context).edit().putInt(KEY_RIG_FORCE_DTR, value).apply();
+    }
+
+    /** @see #rigForceDtr */
+    static int rigForceRts(Context context) {
+        return prefs(context).getInt(KEY_RIG_FORCE_RTS, RIG_FORCE_LINE_DEFAULT);
+    }
+    static void setRigForceRts(Context context, int value) {
+        prefs(context).edit().putInt(KEY_RIG_FORCE_RTS, value).apply();
+    }
+
+    /** One of {@code RIG_PTT_METHOD_*}. */
+    static int rigPttMethod(Context context) {
+        return prefs(context).getInt(KEY_RIG_PTT_METHOD, RIG_PTT_METHOD_CAT);
+    }
+    static void setRigPttMethod(Context context, int method) {
+        prefs(context).edit().putInt(KEY_RIG_PTT_METHOD, method).apply();
     }
 
     /** 0 = polling off. */

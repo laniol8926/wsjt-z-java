@@ -2126,6 +2126,69 @@ as one double-tap) and `uiautomator dump`: the Tx5 field read "CALL
 AI5II RRR", flipped to "CALL AI5II RR73" after one double-tap, and back
 to "CALL AI5II RRR" after a second.
 
+### Phase 19 continued — real Data Bits/Stop Bits/Handshake/Force Control Lines/PTT Method
+
+The user flagged these directly as still missing from Settings > Radio,
+against the real desktop Settings > Radio tab's own CAT Control/PTT
+Method groups (`Configuration.ui`). Before this, the port's serial
+port was opened hardcoded 8N1/no-flow-control with no PTT method but
+CAT (`RigManager.openAndConnect`'s `port.setParameters(baudRate,
+DATABITS_8, STOPBITS_1, PARITY_NONE)`, and every PTT call going
+straight to the CAT protocol's own `setPtt`) -- the Settings page's own
+"Data Bits: Eight (fixed...)"/"...Handshake: None (fixed)"/"...these
+rigs all key PTT over CAT" rows were accurate when written, not stale,
+but genuinely blocked a real, common case: an interface that keys PTT
+over a DTR or RTS control line instead of (or in addition to) a CAT
+command, which the underlying `usb-serial-for-android` library (3.9.0,
+already a dependency) fully supports -- `UsbSerialPort.setParameters`,
+`setFlowControl`, `setDTR`/`setRTS` were all sitting unused.
+
+Added `RigManager.SerialConfig` (baud/data bits/stop bits/handshake/
+force-DTR/force-RTS/PTT method, replacing the old plain `int baudRate`
+parameter to `connect()`), a `PttMethod` enum (VOX/CAT/DTR/RTS) and a
+new `applyPtt()` dispatcher used everywhere PTT is actually
+keyed/unkeyed (`testPtt`, `setPttForTx`, and -- importantly -- both
+watchdog force-unkey paths) instead of always calling the CAT
+protocol's `setPtt` directly. Settings > Radio gained real Spinners for
+Data Bits (Seven/Eight), Stop Bits (One/Two), Handshake (None/XON-XOFF/
+Hardware, via `UsbSerialPort.FlowControl`), Force Control Lines (DTR/
+RTS, each Default/High/Low -- a permanent idle-state override,
+independent of PTT Method), and PTT Method itself, all persisted and
+applied on the next Connect. Scoped down, deliberately, from the real
+app's full set: Transmit Audio Source, Mode (CAT mode-set), and Split
+Operation are genuinely CAT-dialect-specific (real mode-set/split bytes
+differ per rig family and need real protocol research per dialect to
+get right against live hardware) rather than generic serial-port
+settings like the five above, so they're left disabled for a later
+pass, not silently dropped. The real app's PTT "Port" picker (a
+different serial port than CAT, or the special "CAT" pseudo-port) is
+also out of scope -- this port manages exactly one open USB serial
+device, so "same port as CAT" is the only meaningful answer here.
+
+**A real safety bug caught while wiring this in**: both PTT watchdogs
+(`armPttWatchdog`/`armPttWatchdogDelay`, the hard timeout that force-
+unkeys regardless of what the normal key-up sequence does) called the
+CAT protocol's `setPtt(false)` directly. Had this shipped with DTR/RTS
+PTT methods as-is, a stuck DTR/RTS key-down -- the exact failure class
+these watchdogs exist to guard against -- would never have been
+cleared at all, since the watchdog would keep sending a CAT unkey
+command to a radio that was never keyed by CAT in the first place.
+Fixed by routing both watchdogs through the same `applyPtt()`
+dispatcher as every other key/unkey, before this ever ran against real
+hardware.
+
+Verified on the real mcHF: Settings > Radio renders all five new
+controls with defaults matching the port's prior hardcoded behavior
+(Eight/One/None/Default/Default/CAT); reconnecting with these defaults
+still succeeds (`adb logcat`: `hamlib_jni: rig.c: rig_open
+returning2(0)`, no new errors). DTR/RTS PTT itself needs a rig that
+actually wires PTT that way to verify against (mcHF's own firmware
+doesn't, by design -- see the PTT Method note above), so that path is
+confirmed by code/library-API review (the same `UsbSerialPort` calls
+the real library's own tests exercise) rather than live keying, same
+honesty standard the rest of this phase's writeups use for anything
+not tested against real hardware.
+
 ## Verification methodology
 
 Rather than hand-deriving expected values, this port was verified against

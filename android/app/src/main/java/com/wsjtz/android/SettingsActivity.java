@@ -37,6 +37,7 @@ import com.wsjtz.android.rig.RigManager;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -352,15 +353,44 @@ public final class SettingsActivity extends AppCompatActivity {
 
         refreshUsbDeviceList();
 
-        addDisabledRow(page, "Data Bits: Eight (fixed -- both protocol families use 8N1)");
-        addDisabledRow(page, "Stop Bits: One (fixed)");
-        addDisabledRow(page, "Handshake: None (fixed)");
-        addDisabledRow(page, "Force Control Lines: DTR / RTS -- not applicable, these rigs all key PTT over CAT");
+        addNote(page, "Serial Port Parameters -- takes effect on the next Connect, not live on an "
+                + "already-open connection.");
+        addSpinnerRow(page, "Data Bits", Arrays.asList("Seven", "Eight"),
+                StationSettings.rigDataBits(this) == 7 ? 0 : 1,
+                index -> StationSettings.setRigDataBits(this, index == 0 ? 7 : 8));
+        addSpinnerRow(page, "Stop Bits", Arrays.asList("One", "Two"),
+                StationSettings.rigStopBits(this) == 2 ? 1 : 0,
+                index -> StationSettings.setRigStopBits(this, index == 0 ? 1 : 2));
+        addSpinnerRow(page, "Handshake", Arrays.asList("None", "XON/XOFF", "Hardware"),
+                StationSettings.rigHandshake(this),
+                index -> StationSettings.setRigHandshake(this, index));
+        addNote(page, "Flow control between this device and the radio's CAT interface -- usually None; "
+                + "not every USB-serial chipset supports every option, so this is a best-effort request.");
+
+        addSubHeader(page, "Force Control Lines");
+        addNote(page, "A permanent idle-state override for DTR/RTS, independent of PTT Method below -- "
+                + "some interfaces need one held at a fixed level the whole session (e.g. as a bias/power "
+                + "line for a level converter).");
+        addSpinnerRow(page, "DTR", Arrays.asList("Default", "High", "Low"),
+                StationSettings.rigForceDtr(this),
+                index -> StationSettings.setRigForceDtr(this, index));
+        addSpinnerRow(page, "RTS", Arrays.asList("Default", "High", "Low"),
+                StationSettings.rigForceRts(this),
+                index -> StationSettings.setRigForceRts(this, index));
 
         addHeader(page, "PTT Method");
-        addNote(page, "Always CAT -- the only PTT method mcHF/FT-857D/QMX/(tr)uSDX support over this link "
-                + "(mcHF's own firmware explicitly does not support RTS/DTR-based PTT).");
-        addDisabledRow(page, "Port");
+        addNote(page, "How this app keys PTT, independent of which CAT dialect (if any) controls "
+                + "frequency. VOX: no PTT action at all -- the radio's own VOX keys off the audio alone. "
+                + "CAT: the connected rig's own CAT command (this port's original, only behavior, and "
+                + "still the only method mcHF/FT-857D/QMX/(tr)uSDX's CAT dialects support directly, since "
+                + "mcHF's own firmware specifically doesn't do RTS/DTR PTT). DTR/RTS: toggle that control "
+                + "line on the same open serial port -- real for any interface that wires PTT this way "
+                + "instead of a CAT command.");
+        addSpinnerRow(page, "PTT Method", Arrays.asList("VOX", "CAT", "DTR", "RTS"),
+                StationSettings.rigPttMethod(this),
+                index -> StationSettings.setRigPttMethod(this, index));
+        addDisabledRow(page, "Port: same as CAT (this port manages one open USB serial device at a "
+                + "time -- a separate PTT-only serial port isn't supported)");
 
         addHeader(page, "Transmit Audio Source");
         addDisabledRow(page, "Rear/Data / Front/Mic");
@@ -430,7 +460,7 @@ public final class SettingsActivity extends AppCompatActivity {
             return;
         }
         rigConnectionStatus.setText("Connecting...");
-        rigManager.connect(device, protocolType, StationSettings.rigBaudRate(this), StationSettings.hamlibModelId(this), new RigManager.ResultCallback<Void>() {
+        rigManager.connect(device, protocolType, currentSerialConfig(), StationSettings.hamlibModelId(this), new RigManager.ResultCallback<Void>() {
             @Override
             public void onResult(Void value) {
                 rigConnectionStatus.setText("Connected");
@@ -442,6 +472,46 @@ public final class SettingsActivity extends AppCompatActivity {
                 Toast.makeText(SettingsActivity.this, message, Toast.LENGTH_LONG).show();
             }
         });
+    }
+
+    private RigManager.SerialConfig currentSerialConfig() {
+        return new RigManager.SerialConfig(
+                StationSettings.rigBaudRate(this),
+                StationSettings.rigDataBits(this),
+                StationSettings.rigStopBits(this),
+                handshakeFor(StationSettings.rigHandshake(this)),
+                forceLineFor(StationSettings.rigForceDtr(this)),
+                forceLineFor(StationSettings.rigForceRts(this)),
+                pttMethodFor(StationSettings.rigPttMethod(this)));
+    }
+
+    private static RigManager.Handshake handshakeFor(int stored) {
+        if (stored == StationSettings.RIG_HANDSHAKE_XONXOFF) {
+            return RigManager.Handshake.XONXOFF;
+        } else if (stored == StationSettings.RIG_HANDSHAKE_HARDWARE) {
+            return RigManager.Handshake.HARDWARE;
+        }
+        return RigManager.Handshake.NONE;
+    }
+
+    private static RigManager.ForceLine forceLineFor(int stored) {
+        if (stored == StationSettings.RIG_FORCE_LINE_HIGH) {
+            return RigManager.ForceLine.HIGH;
+        } else if (stored == StationSettings.RIG_FORCE_LINE_LOW) {
+            return RigManager.ForceLine.LOW;
+        }
+        return RigManager.ForceLine.DEFAULT;
+    }
+
+    private static RigManager.PttMethod pttMethodFor(int stored) {
+        if (stored == StationSettings.RIG_PTT_METHOD_VOX) {
+            return RigManager.PttMethod.VOX;
+        } else if (stored == StationSettings.RIG_PTT_METHOD_DTR) {
+            return RigManager.PttMethod.DTR;
+        } else if (stored == StationSettings.RIG_PTT_METHOD_RTS) {
+            return RigManager.PttMethod.RTS;
+        }
+        return RigManager.PttMethod.CAT;
     }
 
     private void testCat() {
@@ -918,6 +988,32 @@ public final class SettingsActivity extends AppCompatActivity {
         checkBox.setChecked(initialValue);
         checkBox.setOnCheckedChangeListener((button, checked) -> onChange.accept(checked));
         page.addView(checkBox);
+    }
+
+    /** A label + Spinner row, persisting the selected option's index -- same shape as {@link #addIntEditText}/
+     * {@link #addCheckbox} but for a small fixed set of choices (Data Bits, Handshake, PTT Method, ...). */
+    private void addSpinnerRow(LinearLayout page, String label, List<String> options, int initialIndex, IntConsumer onChange) {
+        TextView labelView = new TextView(this);
+        labelView.setText(label);
+        labelView.setPadding(0, 10, 0, 0);
+        page.addView(labelView);
+
+        Spinner spinner = new Spinner(this);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, options);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        spinner.setSelection(initialIndex, false);
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                onChange.accept(position);
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+        page.addView(spinner);
     }
 
     /** Add/delete list editor, reused by both Tx Macros and the Ignore List. */
