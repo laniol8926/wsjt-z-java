@@ -449,6 +449,34 @@ final class StationSettings {
         prefs(context).edit().putBoolean(key, value).apply();
     }
 
+    /** Astro window's cbDopplerTracking + Doppler-method radio group (0=None/1=Full Track/2=Const Freq on Moon/3=Own Echo/4=On DX Echo/5=Call DX), same ids as the real app's m_DopplerMethod. */
+    static boolean dopplerTracking(Context context) {
+        return flag(context, "doppler_tracking", false);
+    }
+    static void setDopplerTracking(Context context, boolean value) {
+        setFlag(context, "doppler_tracking", value);
+    }
+    static int dopplerMethod(Context context) {
+        return prefs(context).getInt("doppler_method", 0);
+    }
+    static void setDopplerMethod(Context context, int method) {
+        prefs(context).edit().putInt("doppler_method", method).apply();
+    }
+
+    /** Astro window's Echo Mode group: sbRIT (Hz) + cbDither -- real app only enables sbRIT in Echo mode, which this port doesn't implement yet (Phase 8), so both persist but are inert here. */
+    static int astroRitHz(Context context) {
+        return prefs(context).getInt("astro_rit_hz", 0);
+    }
+    static void setAstroRitHz(Context context, int hz) {
+        prefs(context).edit().putInt("astro_rit_hz", hz).apply();
+    }
+    static boolean astroDither(Context context) {
+        return flag(context, "astro_dither", false);
+    }
+    static void setAstroDither(Context context, boolean value) {
+        setFlag(context, "astro_dither", value);
+    }
+
     /**
      * Generic persisted state for {@link MenuBarController}'s real-mainwindow.ui menu actions
      * (menuDecode/menuSave/menuTools/menuView etc.) -- most of these ~120 actions have no

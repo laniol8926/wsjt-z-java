@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Real app's astro.ui: Astronomical Data dialog. -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+<LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="12dp">
+
+    <TextView
+        android:id="@+id/astroDataText"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fontFamily="monospace"
+        android:textSize="14sp"
+        android:gravity="center" />
+
+    <CheckBox
+        android:id="@+id/cbDopplerTracking"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Doppler tracking" />
+
+    <LinearLayout
+        android:id="@+id/dopplerWidget"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Doppler tracking"
+            android:textStyle="bold" />
+        <RadioGroup
+            android:id="@+id/dopplerMethodGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical">
+            <RadioButton android:id="@+id/rbFullTrack" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Full Doppler to DX Grid" />
+            <RadioButton android:id="@+id/rbOwnEcho" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Own Echo" />
+            <RadioButton android:id="@+id/rbConstFreqOnMoon" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Constant frequency on Moon" />
+            <RadioButton android:id="@+id/rbOnDxEcho" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="On DX Echo" />
+            <RadioButton android:id="@+id/rbCallDx" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Call DX" />
+            <RadioButton android:id="@+id/rbNoDoppler" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="None" />
+        </RadioGroup>
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Sked frequency"
+            android:textStyle="bold" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+            <TextView android:layout_width="40dp" android:layout_height="wrap_content" android:text="Rx:" android:fontFamily="monospace" />
+            <TextView android:id="@+id/skedRxFreqText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:textStyle="bold" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+            <TextView android:layout_width="40dp" android:layout_height="wrap_content" android:text="Tx:" android:fontFamily="monospace" />
+            <TextView android:id="@+id/skedTxFreqText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:textStyle="bold" />
+        </LinearLayout>
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="12sp"
+            android:textColor="#808080"
+            android:text="Real-time CAT frequency correction for Doppler tracking isn't applied in this port: this needs the same Echo-mode/CAT-QSY plumbing as Phase 8 (Echo/EME graph)." />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="Echo Mode"
+            android:textStyle="bold" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="RIT " android:gravity="center_vertical" />
+            <EditText android:id="@+id/astroRitHz" android:layout_width="100dp" android:layout_height="wrap_content" android:inputType="numberSigned" android:enabled="false" />
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text=" Hz" android:gravity="center_vertical" />
+            <CheckBox android:id="@+id/cbDither" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Dither" android:layout_marginStart="16dp" />
+        </LinearLayout>
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textSize="12sp"
+            android:textColor="#808080"
+            android:text="RIT is only enabled in Echo mode, same as the real app -- this port has no Echo mode yet (Phase 8)." />
+    </LinearLayout>
+</LinearLayout>
+</ScrollView>

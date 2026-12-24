@@ -53,5 +53,9 @@
             android:exported="false"
             android:parentActivityName=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden" />
+        <activity
+            android:name=".AstroActivity"
+            android:exported="false"
+            android:parentActivityName=".MainActivity" />
     </application>
 </manifest>

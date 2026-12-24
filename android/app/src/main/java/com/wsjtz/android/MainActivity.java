@@ -1775,8 +1775,10 @@ public final class MainActivity extends AppCompatActivity {
     private List<MenuBarController.Entry> buildViewMenu() {
         return Arrays.asList(
                 action("Waterfall...", () -> startActivity(new Intent(this, WaterfallActivity.class))),
-                checkable("Astronomical data", false, false, () -> {
-                }),
+                action("Astronomical data...", () -> AstroActivity.launch(this,
+                        currentBand == null ? 144_000_000L : currentBand.dialHzFor(currentMode) + currentRxFrequencyHz,
+                        currentBand == null ? 144_000_000L : currentBand.dialHzFor(currentMode) + currentRxFrequencyHz,
+                        dxGridEditText.getText().toString().trim())),
                 disabled("Message averaging"),
                 disabled("QSYMessage Creator"),
                 disabled("QSY Monitor"),
@@ -2441,28 +2443,6 @@ public final class MainActivity extends AppCompatActivity {
         bindModeSpinner(R.id.autoCallPrioritySpinner, new String[]{"Last decoded", "Signal strength", "Distance"},
                 StationSettings.menuChoice(this, "auto_call_priority", "Last decoded"),
                 choice -> StationSettings.setMenuChoice(this, "auto_call_priority", choice));
-    }
-
-    /** Minimal {@link TextWatcher} that forwards only the final text, for the many plain-text settings fields that don't need before/during callbacks. */
-    private static final class SimpleTextWatcher implements TextWatcher {
-        private final java.util.function.Consumer<String> onChanged;
-
-        SimpleTextWatcher(java.util.function.Consumer<String> onChanged) {
-            this.onChanged = onChanged;
-        }
-
-        @Override
-        public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-        }
-
-        @Override
-        public void onTextChanged(CharSequence s, int start, int before, int count) {
-        }
-
-        @Override
-        public void afterTextChanged(Editable s) {
-            onChanged.accept(s.toString());
-        }
     }
 
     /**

@@ -3514,6 +3514,54 @@ comment, prop_mode, srx) were correctly omitted rather than written
 blank; no crashes (`logcat` clean of `FATAL`/`AndroidRuntime` for this
 session's PID).
 
+### Phase 3 -- the Astro window
+
+New `AstroActivity`, launched from View > Astronomical data... (previously
+a dead no-op placeholder). Confirmed widget-for-widget against
+`widgets/astro.ui`: the Astro Data text panel (Az/El/SelfDop/Width/Delay/
+DxAz/DxEl/DxDop/DxWid/Dec/SunAz/SunEl/Freq, same field names/order as the
+real app), Doppler tracking checkbox + its 6-way method radio group (Full
+Doppler to DX Grid/Own Echo/Constant frequency on Moon/On DX Echo/Call
+DX/None, same ids as the real app's `m_DopplerMethod`), Sked frequency
+Rx/Tx labels, and the Echo Mode group (RIT spinbox, Dither checkbox).
+
+The real app's own `astrosub()` is a JPL DE-ephemeris-backed Fortran
+routine (needs a `JPLEPH` data file this port doesn't ship) -- rather than
+stub the whole window out for that reason, built a real independent
+ephemeris instead, in a new `AstroMath`: Meeus' standard low-precision
+solar position formula (~0.01 degree accuracy) and a ~20-term truncated
+ELP2000 lunar series (Meeus' own worked-example term set, good to a few
+arcminutes and a few hundred km in distance) -- accurate enough for a
+genuine az/el/Doppler/delay display, just not bit-exact against WSJT-Z's
+own JPL numbers. Moon radial velocity (and so the Doppler-shift estimate)
+is computed by numerically differentiating topocentric range to the Moon
+one second apart, which correctly captures both the Moon's own orbital
+motion and the dominant contribution from Earth's rotation carrying the
+observer around -- real physics, just evaluated numerically rather than
+analytically.
+
+Doppler tracking's checkbox/method selection persist (`StationSettings.
+dopplerTracking`/`dopplerMethod`, same method ids as the real app), as do
+RIT/Dither, but -- same as the real app's own `sbRIT`, only ever enabled in
+Echo mode -- none of it is wired into a live Rx/Tx frequency correction:
+that needs the same Echo-mode/CAT-QSY plumbing this port doesn't have
+yet, and is explicitly Phase 8's job (Echo/EME graph), not something to
+half-build here. The window says so directly rather than silently doing
+nothing.
+
+**Verified live**: opened from View > Astronomical data..., Astro Data
+panel showed live, UTC-ticking (1s cadence) real Moon/Sun az/el and a
+plausible Doppler estimate for the current dial frequency; Doppler
+tracking's checkbox and method selection persisted correctly across
+close/reopen; setting a DX Grid (JN58) populated DxAz/DxEl/DxDop with
+geometrically sensible values (Moon below the horizon at the local
+station's grid while well above the horizon at JN58, consistent with
+their being on opposite sides of the globe); no crashes (`logcat` clean
+of `FATAL`/`AndroidRuntime` for this session's PID).
+
+With Phases 1-3 complete, continuing to Phase 4 (Wide Graph parity)
+next.
+
 ## Building
 
 ```
