@@ -61,6 +61,8 @@
                     android:textSize="11sp" />
             </ScrollView>
 
+            <include layout="@layout/call_info_panel" />
+
             <!-- Band: see portrait layout's comment. -->
             <LinearLayout
                 android:layout_width="match_parent"
@@ -168,6 +170,25 @@
                     android:inputType="textCapCharacters"
                     android:fontFamily="monospace"
                     android:maxLines="1" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Grid" />
+                <EditText
+                    android:id="@+id/dxGridEditText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:inputType="textCapCharacters"
+                    android:fontFamily="monospace"
+                    android:maxLines="1" />
+                <Spinner
+                    android:id="@+id/specialModeSpinner"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp" />
             </LinearLayout>
 
             <LinearLayout
@@ -517,12 +538,5 @@
         </LinearLayout>
     </HorizontalScrollView>
 
-    <TextView
-        android:id="@+id/statusBarText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="#DDDDDD"
-        android:paddingStart="4dp"
-        android:text="Idle"
-        android:textSize="11sp" />
+    <include layout="@layout/status_bar" />
 </LinearLayout>

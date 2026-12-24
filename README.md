@@ -3278,6 +3278,53 @@ labels, bottom button row renamed to the real labels), the `tabWidget`'s 9
 real tabs and the WSPR controls page, Log QSO/Astro/Wide Graph parity, then
 Fox/Hound, Cabrillo, and Echo with real backend logic.
 
+**Next increment -- Call Info groupbox + real status bar.** Added the real
+`w_callInfo` groupbox (new `call_info_panel.xml`): DX Call + a QRZ lookup
+button, DXCC/Continent/CQ Zone/ITU Zone (real, from `CtyDatabase.lookup`),
+Grid/Distance/Bearing (real, from `GridLocator` against `StationSettings
+.myGrid`, honoring the real Distance/Bearing/miles-vs-km settings), and
+free-text Name/Email/State/Addr1/Zip/Addr2 notes that start blank and stay
+inert -- this port has no QRZ XML callbook subscription to auto-fill them,
+same honest-placeholder precedent as elsewhere in the app. Also added a
+separate DX Grid field (`dxGridEntry`'s real counterpart -- independently
+settable, not derived from the call) and a `cb_specialMode` spinner (F/H:
+None/Fox/Hound) next to DX Call, both persisted but inert pending the
+Fox/Hound phase. The real 8-label status bar (new `status_bar.xml`) now
+shows live config name (hidden when "Default"), mode, last Tx message,
+decode count, UTC date, QSO count (from the real ADIF log), and bearing to
+the current DX grid -- all wired to real data, not placeholders. The three
+DX-call auto-set code paths (CQ-caller tracking, force-call-1st,
+auto-call) now also extract and set the DX grid via the port's existing
+`extractGrid()` helper, so Call Info populates from a live decode exactly
+like the real app, not only from manual entry.
+
+Found and fixed one real regression during live testing: Call Info's
+natural height, enabled by default, squeezed Band Activity's own decode
+pane down to a sliver on a phone-sized screen (the real app's wide desktop
+window never hits this). Fixed by defaulting `View > Call info` to
+**unchecked** on this port specifically (the real app's own default is
+irrelevant here since its layout constraints don't carry over) -- the
+toggle is still fully real and working, it simply starts off so the
+screen's actual point, watching decodes, isn't crowded out uninvited.
+
+**Verified live**: Call Info panel toggle shows/hides correctly via
+`View > Call info` and no longer squeezes Band Activity when off (the
+default); typing a real callsign into Call Info's own Call field
+correctly resolves DXCC/Continent/CQ Zone/ITU Zone via `CtyDatabase`
+(confirmed against a Japan-prefix test callsign: DXCC "Japan", Cont "AS",
+CQ Zone 25, ITU Zone 45); an invalid/garbled grid correctly leaves
+Distance/Bearing blank rather than showing garbage (confirms `GridLocator`
+null-handling is respected end-to-end); the status bar's live decode
+counter and QSO counter both increment correctly during a real monitoring
+session (confirmed decode count climbing past 200 and QSO count showing
+the real on-device ADIF log's 494 entries); the active non-default
+configuration profile ("RS-978") shows correctly in the status bar; no
+crashes throughout (`logcat` clean of `FATAL`/`AndroidRuntime` for this
+session's PID; one unrelated `OutOfMemoryError` in `SlotCaptureEngine`'s
+capture loop found in the log is from a prior day's session, a
+pre-existing capture-engine issue, not from this change, and not yet
+root-caused).
+
 ## Building
 
 ```

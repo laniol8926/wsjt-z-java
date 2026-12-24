@@ -924,6 +924,15 @@ final class StationSettings {
         prefs(context).edit().putString(KEY_DX_CALL, call.trim().toUpperCase(java.util.Locale.US)).apply();
     }
 
+    /** Real app's dxGridEntry: a separate, independently-settable field next to dxCallEntry (not derived from it). */
+    static String dxGrid(Context context) {
+        return prefs(context).getString("dx_grid", "");
+    }
+
+    static void setDxGrid(Context context, String grid) {
+        prefs(context).edit().putString("dx_grid", grid.trim().toUpperCase(java.util.Locale.US)).apply();
+    }
+
     /** Real app default: true (Configuration::TX_messages_, "Tx2QSO" setting) -- echoes sent Tx text into the Rx Frequency window. */
     static boolean txMessagesToRxWindow(Context context) {
         return prefs(context).getBoolean(KEY_TX_TO_RX_WINDOW, true);

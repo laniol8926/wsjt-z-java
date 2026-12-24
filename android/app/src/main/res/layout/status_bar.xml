@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Real mainwindow.ui's status bar (built in mainwindow.cpp, not the .ui itself): tx_status_label
+     (green bg, Tx/Rx state) / config_label (hidden unless a non-default profile is active) /
+     mode_label / last_tx_label / ndecodes_label / labDate / qso_count / labAz / watchdog_label.
+     Shared by both portrait and landscape via include. -->
+<HorizontalScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="#BBBBBB"
+    android:scrollbars="none">
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <!-- Keeps the existing statusBarText id: every existing MainActivity call site that posts
+             a Tx/Rx/Idle message belongs here exactly, the real tx_status_label slot. -->
+        <TextView
+            android:id="@+id/statusBarText"
+            style="@style/StatusBarLabel"
+            android:background="#00FF00"
+            android:minWidth="90dp"
+            android:text="Idle" />
+        <TextView
+            android:id="@+id/statusConfig"
+            style="@style/StatusBarLabel"
+            android:visibility="gone" />
+        <TextView
+            android:id="@+id/statusMode"
+            style="@style/StatusBarLabel"
+            android:text="FT8" />
+        <TextView
+            android:id="@+id/statusLastTx"
+            style="@style/StatusBarLabel"
+            android:minWidth="140dp" />
+        <TextView
+            android:id="@+id/statusNDecodes"
+            style="@style/StatusBarLabel"
+            android:text="0" />
+        <TextView
+            android:id="@+id/statusDate"
+            style="@style/StatusBarLabel" />
+        <TextView
+            android:id="@+id/statusQsoCount"
+            style="@style/StatusBarLabel"
+            android:text="0" />
+        <TextView
+            android:id="@+id/statusAz"
+            style="@style/StatusBarLabel" />
+        <TextView
+            android:id="@+id/statusWatchdog"
+            style="@style/StatusBarLabel" />
+    </LinearLayout>
+</HorizontalScrollView>

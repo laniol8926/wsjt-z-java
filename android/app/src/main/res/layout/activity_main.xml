@@ -49,6 +49,8 @@
                 android:textSize="11sp" />
         </ScrollView>
 
+        <include layout="@layout/call_info_panel" />
+
         <!-- Band (real app: the band combo box + frequency readout that sits
              directly below Band Activity, bottom-left of the main window:
              same spot here). Picks the standard FT8/FT4 calling frequency
@@ -162,6 +164,29 @@
             android:inputType="textCapCharacters"
             android:fontFamily="monospace"
             android:maxLines="1" />
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="Grid" />
+        <!-- Real app: dxGridEntry, a separate independently-set field (not derived from Call). -->
+        <EditText
+            android:id="@+id/dxGridEditText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:inputType="textCapCharacters"
+            android:fontFamily="monospace"
+            android:maxLines="1" />
+        <!-- Real app: cb_specialMode (F/H: None/Fox/Hound). Present, matching the real shape, but
+             inert until the Fox/Hound phase lands its own real backend: selecting it only
+             persists the choice for now. -->
+        <Spinner
+            android:id="@+id/specialModeSpinner"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp" />
     </LinearLayout>
 
     <!-- Pwr meter (real app: signal_meter_widget, a vertical slider next to
@@ -532,12 +557,5 @@
         </LinearLayout>
     </HorizontalScrollView>
 
-    <TextView
-        android:id="@+id/statusBarText"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="#DDDDDD"
-        android:paddingStart="4dp"
-        android:text="Idle"
-        android:textSize="11sp" />
+    <include layout="@layout/status_bar" />
 </LinearLayout>

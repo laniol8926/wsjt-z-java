@@ -133,6 +133,24 @@ public final class MainActivity extends AppCompatActivity {
     private ToggleButton btnPounce;
     private ToggleButton btnCqOnly;
     private EditText dxCallEditText;
+    private EditText dxGridEditText;
+    private View callInfoPanel;
+    private EditText ciDxCall;
+    private TextView ciDxcc;
+    private TextView ciContinent;
+    private TextView ciCqZone;
+    private TextView ciGrid;
+    private TextView ciDistance;
+    private TextView ciItuZone;
+    private TextView ciBearing;
+    private TextView statusMode;
+    private TextView statusLastTx;
+    private TextView statusNDecodes;
+    private TextView statusDate;
+    private TextView statusQsoCount;
+    private TextView statusAz;
+    private TextView statusConfig;
+    private int decodeCount;
 
     private SlotCaptureEngine engine;
     private RigManager rigManager;
@@ -285,6 +303,23 @@ public final class MainActivity extends AppCompatActivity {
         bandActivityText = findViewById(R.id.bandActivityText);
         rxFrequencyText = findViewById(R.id.rxFrequencyText);
         statusBarText = findViewById(R.id.statusBarText);
+        statusMode = findViewById(R.id.statusMode);
+        statusLastTx = findViewById(R.id.statusLastTx);
+        statusNDecodes = findViewById(R.id.statusNDecodes);
+        statusDate = findViewById(R.id.statusDate);
+        statusQsoCount = findViewById(R.id.statusQsoCount);
+        statusAz = findViewById(R.id.statusAz);
+        statusConfig = findViewById(R.id.statusConfig);
+        statusMode.setText(currentMode);
+        decodeCount = 0;
+        statusNDecodes.setText("0");
+        String configName = MultiSettings.currentName(this);
+        if ("Default".equals(configName)) {
+            statusConfig.setVisibility(View.GONE);
+        } else {
+            statusConfig.setVisibility(View.VISIBLE);
+            statusConfig.setText(configName);
+        }
         btnMonitor = findViewById(R.id.btnMonitor);
         pwrRow = findViewById(R.id.pwrRow);
         qsoControlsScroll = findViewById(R.id.qsoControlsScroll);
@@ -313,8 +348,31 @@ public final class MainActivity extends AppCompatActivity {
                 StationSettings.setDxCall(MainActivity.this, s.toString());
                 refreshTxMacroText();
                 renderBandActivity();
+                updateCallInfo(s.toString(), dxGridEditText.getText().toString());
             }
         });
+
+        // Real app: dxGridEntry, a separate field next to dxCallEntry (see activity_main.xml's own
+        // note there) -- feeds Call Info's Grid/Distance/Bearing and the status bar's azimuth.
+        dxGridEditText = findViewById(R.id.dxGridEditText);
+        dxGridEditText.setText(StationSettings.dxGrid(this));
+        dxGridEditText.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {}
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                StationSettings.setDxGrid(MainActivity.this, s.toString());
+                updateCallInfo(dxCallEditText.getText().toString(), s.toString());
+            }
+        });
+
+        setUpSpecialModeSpinner();
+        setUpCallInfoPanel();
+        updateCallInfo(dxCallEditText.getText().toString(), dxGridEditText.getText().toString());
 
         // Set before attaching the listener, same reasoning as btnMonitor just
         // below: reflects whether Tx is still armed across a rotation without
@@ -824,7 +882,8 @@ public final class MainActivity extends AppCompatActivity {
         workedGrids.clear();
         workedCountries.clear();
         workedIndex.clear();
-        for (AdifLog.Qso qso : AdifLog.readAll(this)) {
+        List<AdifLog.Qso> qsos = AdifLog.readAll(this);
+        for (AdifLog.Qso qso : qsos) {
             workedCalls.add(qso.call);
             if (!qso.grid.isEmpty()) {
                 workedGrids.add(qso.grid);
@@ -834,6 +893,12 @@ public final class MainActivity extends AppCompatActivity {
                 workedCountries.add(record.entityName);
             }
             workedIndex.add(qso.call, qso.grid, record, qso.band, qso.mode);
+        }
+        if (statusQsoCount != null) {
+            statusQsoCount.setText("QSO: " + qsos.size());
+        }
+        if (dxCallEditText != null && dxGridEditText != null) {
+            updateCallInfo(dxCallEditText.getText().toString(), dxGridEditText.getText().toString());
         }
     }
 
@@ -990,6 +1055,10 @@ public final class MainActivity extends AppCompatActivity {
             maybeForceCallFirst(decode);
             maybeAutoCall(decode);
             renderBandActivity();
+            decodeCount++;
+            statusNDecodes.setText(String.valueOf(decodeCount));
+            statusDate.setText(new java.text.SimpleDateFormat("yyyy-MMM-dd", Locale.US)
+                    .format(new java.util.Date()));
         });
     }
 
@@ -1016,6 +1085,8 @@ public final class MainActivity extends AppCompatActivity {
         if (caller == null) {
             return;
         }
+        String grid = extractGrid(decode.message);
+        dxGridEditText.setText(grid == null ? "" : grid);
         dxCallEditText.setText(caller);
         selectTxSlot(1); // Tx2: reply to their call
         Toast.makeText(this, "Calling CQ forces Call 1st: answering " + caller, Toast.LENGTH_SHORT).show();
@@ -1046,11 +1117,13 @@ public final class MainActivity extends AppCompatActivity {
         if (caller == null) {
             return;
         }
+        String grid = extractGrid(decode.message);
         // The real, practical point of the Filtering tab: don't auto-reply to a CQ that's already
         // worked/excluded by the user's own New/New-on-band/Continents criteria.
-        if (isFiltered(caller, extractGrid(decode.message), currentBand == null ? "" : currentBand.adifBand())) {
+        if (isFiltered(caller, grid, currentBand == null ? "" : currentBand.adifBand())) {
             return;
         }
+        dxGridEditText.setText(grid == null ? "" : grid);
         dxCallEditText.setText(caller);
         selectTxSlot(1); // Tx2: reply to their CQ
         Toast.makeText(this, "Auto Call: calling " + caller, Toast.LENGTH_SHORT).show();
@@ -1533,10 +1606,15 @@ public final class MainActivity extends AppCompatActivity {
                 separator(),
                 checkable("Dock Windows", false, false, () -> {
                 }),
-                // Not yet visually wired -- the real app's w_callInfo QGroupBox doesn't exist in
-                // this layout yet (central-widget restructure, same phase, still in progress);
-                // this persists real checked state ahead of that panel landing.
-                flagEntry("Call info", "view_call_info", true),
+                // Default off on this port (unlike the real app's own default): live-tested with
+                // it on and found it crowds out Band Activity's decode pane, the screen's actual
+                // point, on a phone-sized window -- the real app's own wide desktop window never
+                // has that problem. Still a real, fully working toggle either way.
+                checkable("Call info", StationSettings.menuFlag(this, "view_call_info", false), () -> {
+                    boolean enabled = !StationSettings.menuFlag(this, "view_call_info", false);
+                    StationSettings.setMenuFlag(this, "view_call_info", enabled);
+                    callInfoPanel.setVisibility(enabled ? View.VISIBLE : View.GONE);
+                }),
                 checkable("Dark mode", StationSettings.darkMode(this), () -> {
                     boolean enabled = !StationSettings.darkMode(this);
                     StationSettings.setDarkMode(this, enabled);
@@ -1586,6 +1664,7 @@ public final class MainActivity extends AppCompatActivity {
             }
             currentMode = mode;
             engine.setMode(currentMode);
+            statusMode.setText(currentMode);
             if (btnMonitor.isChecked()) {
                 statusBarText.setText("Rx -- monitoring " + currentMode);
             }
@@ -1778,6 +1857,10 @@ public final class MainActivity extends AppCompatActivity {
         String message = m.group(5);
         String call = extractCallsign(message, StationSettings.myCall(this));
         if (call != null) {
+            String grid = extractGrid(message);
+            // Set Grid first: dxCallEditText's own TextWatcher reads dxGridEditText's current
+            // text to refresh Call Info/status-bar azimuth, so this must already be current.
+            dxGridEditText.setText(grid == null ? "" : grid);
             dxCallEditText.setText(call); // triggers persistence + macro refresh via its own TextWatcher
             if (StationSettings.quickCall(this) && !btnEnableTx.isChecked()) {
                 btnEnableTx.setChecked(true);
@@ -1797,6 +1880,88 @@ public final class MainActivity extends AppCompatActivity {
             }
         }
         renderDecodeList(rxFrequencyText, matching);
+    }
+
+    /** Real app's cb_specialMode (F/H: None/Fox/Hound) -- present matching the real shape, inert (persists the choice only) until the Fox/Hound phase lands its own backend. */
+    private void setUpSpecialModeSpinner() {
+        Spinner spinner = findViewById(R.id.specialModeSpinner);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item,
+                Arrays.asList("F/H: None", "F/H: Fox", "F/H: Hound"));
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        spinner.setSelection(StationSettings.menuFlag(this, "special_mode_hound", false) ? 2
+                : StationSettings.menuFlag(this, "special_mode_fox", false) ? 1 : 0);
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                StationSettings.setMenuFlag(MainActivity.this, "special_mode_fox", position == 1);
+                StationSettings.setMenuFlag(MainActivity.this, "special_mode_hound", position == 2);
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+    }
+
+    /** Real app's w_callInfo QGroupBox -- see call_info_panel.xml. */
+    private void setUpCallInfoPanel() {
+        callInfoPanel = findViewById(R.id.callInfoPanel);
+        ciDxCall = findViewById(R.id.ciDxCall);
+        ciDxcc = findViewById(R.id.ciDxcc);
+        ciContinent = findViewById(R.id.ciContinent);
+        ciCqZone = findViewById(R.id.ciCqZone);
+        ciGrid = findViewById(R.id.ciGrid);
+        ciDistance = findViewById(R.id.ciDistance);
+        ciItuZone = findViewById(R.id.ciItuZone);
+        ciBearing = findViewById(R.id.ciBearing);
+        callInfoPanel.setVisibility(StationSettings.menuFlag(this, "view_call_info", false) ? View.VISIBLE : View.GONE);
+
+        Button lookup = findViewById(R.id.ciLookup);
+        lookup.setOnClickListener(v -> {
+            String call = ciDxCall.getText().toString().trim();
+            if (!call.isEmpty()) {
+                openUrl("https://www.qrz.com/db/" + call);
+            }
+        });
+
+        Button clear = findViewById(R.id.ciClear);
+        clear.setOnClickListener(v -> {
+            ciDxCall.setText("");
+            ((EditText) findViewById(R.id.ciName)).setText("");
+            ((EditText) findViewById(R.id.ciEmail)).setText("");
+            ((EditText) findViewById(R.id.ciState)).setText("");
+            ((EditText) findViewById(R.id.ciAddr1)).setText("");
+            ((EditText) findViewById(R.id.ciZip)).setText("");
+            ((EditText) findViewById(R.id.ciAddr2)).setText("");
+            updateCallInfo("", "");
+        });
+    }
+
+    /** Refreshes Call Info's DXCC/Cont/CQ Zone/ITU Zone/Grid/Distance/Bearing and the status bar's azimuth -- called whenever DX Call or DX Grid changes. */
+    private void updateCallInfo(String call, String grid) {
+        if (ciDxCall == null) {
+            return; // not yet bound (called once from bindViews before setUpCallInfoPanel runs on a fresh rotation re-bind)
+        }
+        ciDxCall.setText(call);
+        CtyDatabase.Record record = (ctyDatabase != null && call != null && !call.isEmpty())
+                ? ctyDatabase.lookup(call) : null;
+        ciDxcc.setText("DXCC: " + (record != null ? record.entityName : ""));
+        ciContinent.setText("Cont.: " + (record != null ? record.continent : ""));
+        ciCqZone.setText("CQ Zone: " + (record != null ? record.cqZone : ""));
+        ciItuZone.setText("ITU Zone: " + (record != null ? record.ituZone : ""));
+        ciGrid.setText("Grid: " + (grid == null ? "" : grid));
+
+        String myGrid = StationSettings.myGrid(this);
+        boolean miles = StationSettings.miles(this);
+        Double km = GridLocator.distanceKm(myGrid, grid);
+        Double bearing = GridLocator.bearingDegrees(myGrid, grid);
+        ciDistance.setText("Distance: " + (km == null ? "" : Math.round(miles ? km / 1.609344 : km) + (miles ? "mi" : "km")));
+        ciBearing.setText("Bearing: " + (bearing == null ? "" : Math.round(bearing) + "\u00B0"));
+
+        if (statusAz != null) {
+            statusAz.setText(bearing == null ? "" : "Az " + Math.round(bearing) + "\u00B0");
+        }
     }
 
     private void setUpQsoTabs() {
@@ -1955,6 +2120,7 @@ public final class MainActivity extends AppCompatActivity {
                     @Override
                     public void onTxScheduled(String msg, long startAtEpochMillis) {
                         statusBarText.setText("Tx armed: " + msg);
+                        statusLastTx.setText(msg);
                         WaterfallData.get().setTransmitting(true);
                         if (StationSettings.txMessagesToRxWindow(MainActivity.this)) {
                             String line = "Tx: " + msg + "\n";

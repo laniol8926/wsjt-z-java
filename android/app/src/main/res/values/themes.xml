@@ -17,4 +17,22 @@
         <item name="android:focusable">true</item>
         <item name="android:background">?attr/selectableItemBackground</item>
     </style>
+
+    <!-- Real mainwindow.ui's status bar (built in code, not the .ui): a row of sunken-panel
+         QLabels: mode_label/last_tx_label/ndecodes_label/labDate/qso_count/labAz/watchdog_label.
+         A thin border is the closest cheap stand-in for Qt's "sunken panel" frame look. -->
+    <style name="StatusBarLabel">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingStart">6dp</item>
+        <item name="android:paddingEnd">6dp</item>
+        <item name="android:paddingTop">2dp</item>
+        <item name="android:paddingBottom">2dp</item>
+        <item name="android:layout_marginStart">2dp</item>
+        <item name="android:layout_marginTop">2dp</item>
+        <item name="android:layout_marginBottom">2dp</item>
+        <item name="android:background">#DDDDDD</item>
+        <item name="android:textColor">#000000</item>
+        <item name="android:textSize">11sp</item>
+    </style>
 </resources>
