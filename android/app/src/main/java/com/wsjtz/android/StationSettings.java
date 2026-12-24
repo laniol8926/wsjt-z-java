@@ -405,6 +405,15 @@ final class StationSettings {
         setFlag(context, "menu_" + key, value);
     }
 
+    /** Same shape as {@link #menuFlag}, for the Alerts tab's 12 New/New-on-band "_alert" checkboxes (groupBox_4/groupBox_5) -- a separate set from the Filtering tab's own same-named criteria, since Alerts flags a match instead of hiding it. */
+    static boolean alertFlag(Context context, String key, boolean defaultValue) {
+        return flag(context, "alert_" + key, defaultValue);
+    }
+
+    static void setAlertFlag(Context context, String key, boolean value) {
+        setFlag(context, "alert_" + key, value);
+    }
+
     /** Same as {@link #menuFlag}, for a mutually-exclusive radio group (e.g. Decode > Fast/Normal/Deep) stored as one string. */
     static String menuChoice(Context context, String key, String defaultValue) {
         return prefs(context).getString("menu_" + key, defaultValue);
@@ -1198,6 +1207,80 @@ final class StationSettings {
     static void applyDarkMode(Context context) {
         AppCompatDelegate.setDefaultNightMode(
                 darkMode(context) ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
+    }
+
+    /** Others tab's "Min Signal" (sbMindB, -30..30): decodes weaker than this are dropped entirely, same as the real app. Real default: -30 (the bottom of the range), i.e. off. */
+    static int minSignalDb(Context context) {
+        return prefs(context).getInt("min_signal_db", -30);
+    }
+    static void setMinSignalDb(Context context, int db) {
+        prefs(context).edit().putInt("min_signal_db", db).apply();
+    }
+
+    /** Others tab's cbCQonlyIncl73 ("Treat 73's as CQ"): feeds the include73 parameter of isCqMessage() for Auto Call only -- Pounce (maybePounce) always treats 73/RR73 as qualifying regardless, matching the real app's own fixed is_73 check there. Real default: unchecked. */
+    static boolean treat73AsCq(Context context) {
+        return prefs(context).getBoolean("treat_73_as_cq", false);
+    }
+    static void setTreat73AsCq(Context context, boolean value) {
+        prefs(context).edit().putBoolean("treat_73_as_cq", value).apply();
+    }
+
+    /** Others tab's cb_IgnoreAfterWD ("Auto ignore"): auto-adds the current DX Call to the Ignore List whenever the Tx watchdog force-stops a stuck transmission. Real default: unchecked. */
+    static boolean ignoreAfterWatchdog(Context context) {
+        return prefs(context).getBoolean("ignore_after_watchdog", false);
+    }
+    static void setIgnoreAfterWatchdog(Context context, boolean value) {
+        prefs(context).edit().putBoolean("ignore_after_watchdog", value).apply();
+    }
+
+    /** Prefixes tab's cb_prefixFilter (Off/Include/Exclude) + pte_prefixFilter (band:prefix,prefix syntax). Real default: Off. Persisted but not yet applied -- this port has no per-band prefix-availability table to check against. */
+    static String prefixFilterMode(Context context) {
+        return prefs(context).getString("prefix_filter_mode", "Off");
+    }
+    static void setPrefixFilterMode(Context context, String mode) {
+        prefs(context).edit().putString("prefix_filter_mode", mode).apply();
+    }
+    static String prefixFilterText(Context context) {
+        return prefs(context).getString("prefix_filter_text", "");
+    }
+    static void setPrefixFilterText(Context context, String text) {
+        prefs(context).edit().putString("prefix_filter_text", text).apply();
+    }
+
+    /** Prefixes tab's cb_filter_CQDX_Continent + cb_ignoreCQTarget/le_ignoreCQXX ("Ignore CQ DX from"). Real default: Off. Applied in MainActivity#maybeAutoCall/#maybePounce -- a real, working filter, unlike prefix/state filtering above. */
+    static String cqTargetMode(Context context) {
+        return prefs(context).getString("cq_target_mode", "Off");
+    }
+    static void setCqTargetMode(Context context, String mode) {
+        prefs(context).edit().putString("cq_target_mode", mode).apply();
+    }
+    static String cqTargetList(Context context) {
+        return prefs(context).getString("cq_target_list", "");
+    }
+    static void setCqTargetList(Context context, String text) {
+        prefs(context).edit().putString("cq_target_list", text).apply();
+    }
+
+    /** States tab's cb_stateFilter (Off/Include/Exclude) + pte_stateFilter (band:state,state syntax). Persisted but not yet applied -- this port has no per-QSO US-state data source (no callbook lookup) to filter against. */
+    static String stateFilterMode(Context context) {
+        return prefs(context).getString("state_filter_mode", "Off");
+    }
+    static void setStateFilterMode(Context context, String mode) {
+        prefs(context).edit().putString("state_filter_mode", mode).apply();
+    }
+    static String stateFilterText(Context context) {
+        return prefs(context).getString("state_filter_text", "");
+    }
+    static void setStateFilterText(Context context, String text) {
+        prefs(context).edit().putString("state_filter_text", text).apply();
+    }
+
+    /** Alerts tab's le_CustomAlerts -- a free-text list of calls/prefixes the user wants flagged (not filtered) when heard; see MainActivity's alert log. */
+    static List<String> customAlerts(Context context) {
+        return splitLines(prefs(context).getString("custom_alerts", ""));
+    }
+    static void setCustomAlerts(Context context, List<String> calls) {
+        prefs(context).edit().putString("custom_alerts", joinLines(calls)).apply();
     }
 
     private static List<String> splitLines(String stored) {

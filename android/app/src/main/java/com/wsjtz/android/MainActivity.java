@@ -153,6 +153,7 @@ public final class MainActivity extends AppCompatActivity {
     private TextView statusAz;
     private TextView statusConfig;
     private int decodeCount;
+    private TextView alertsLogText;
 
     private SlotCaptureEngine engine;
     private RigManager rigManager;
@@ -511,6 +512,12 @@ public final class MainActivity extends AppCompatActivity {
         buildTxMacroRows();
         setUpMenusAndMiniCheckboxes();
         setUpFilteringTab();
+        setUpAdvancedTab();
+        setUpPrefixesTab();
+        setUpStatesTab();
+        setUpIgnoreTab();
+        setUpAlertsTab();
+        setUpOthersTab();
         setUpWaterfallFeed();
         setUpBandSpinner();
         setUpRfPowerSlider();
@@ -1063,7 +1070,7 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void onDecode(SlotDecode decode) {
-        if (isIgnored(decode.message)) {
+        if (isIgnored(decode.message) || decode.snrDb < StationSettings.minSignalDb(this)) {
             return;
         }
         runOnUiThread(() -> {
@@ -1071,6 +1078,7 @@ public final class MainActivity extends AppCompatActivity {
             maybePounce(decode);
             maybeForceCallFirst(decode);
             maybeAutoCall(decode);
+            maybeAlert(decode, extractCallsign(decode.message, StationSettings.myCall(this)), extractGrid(decode.message));
             renderBandActivity();
             decodeCount++;
             statusNDecodes.setText(String.valueOf(decodeCount));
@@ -1162,7 +1170,8 @@ public final class MainActivity extends AppCompatActivity {
             return;
         }
         String myCall = StationSettings.myCall(this);
-        if (myCall.isEmpty() || isForUs(decode.message, myCall) || !isCqMessage(decode.message, false)) {
+        if (myCall.isEmpty() || isForUs(decode.message, myCall)
+                || !isCqMessage(decode.message, StationSettings.treat73AsCq(this))) {
             return;
         }
         String caller = extractCallsign(decode.message, myCall);
@@ -1173,6 +1182,11 @@ public final class MainActivity extends AppCompatActivity {
         // The real, practical point of the Filtering tab: don't auto-reply to a CQ that's already
         // worked/excluded by the user's own New/New-on-band/Continents criteria.
         if (isFiltered(caller, grid, currentBand == null ? "" : currentBand.adifBand())) {
+            return;
+        }
+        // Prefixes tab's "Ignore CQ DX from": a separate real filter on the caller's own
+        // continent/prefix, independent of the Filtering tab's worked-before criteria above.
+        if (isCqTargetFiltered(caller)) {
             return;
         }
         dxGridEditText.setText(grid == null ? "" : grid);
@@ -2023,17 +2037,27 @@ public final class MainActivity extends AppCompatActivity {
 
     private void setUpQsoTabs() {
         qsoTabs = findViewById(R.id.qsoTabs);
-        View standardPage = findViewById(R.id.qsoStandardPage);
-        View otherPage = findViewById(R.id.qsoOtherPage);
-        View filteringPage = findViewById(R.id.qsoFilteringPage);
+        // Real app's tabWidget, in its real order: Standard/Fox-Hound (real tabs "1"/"2"),
+        // Advanced (real tab "3"), Filtering, Prefixes, States, Ignore, Alerts, Others.
+        View[] pages = {
+                findViewById(R.id.qsoStandardPage),
+                findViewById(R.id.qsoOtherPage),
+                findViewById(R.id.qsoAdvancedPage),
+                findViewById(R.id.qsoFilteringPage),
+                findViewById(R.id.qsoPrefixesPage),
+                findViewById(R.id.qsoStatesPage),
+                findViewById(R.id.qsoIgnorePage),
+                findViewById(R.id.qsoAlertsPage),
+                findViewById(R.id.qsoOthersPage),
+        };
 
         qsoTabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override
             public void onTabSelected(TabLayout.Tab tab) {
                 int position = tab.getPosition();
-                standardPage.setVisibility(position == 0 ? View.VISIBLE : View.GONE);
-                otherPage.setVisibility(position == 1 ? View.VISIBLE : View.GONE);
-                filteringPage.setVisibility(position == 2 ? View.VISIBLE : View.GONE);
+                for (int i = 0; i < pages.length; i++) {
+                    pages[i].setVisibility(i == position ? View.VISIBLE : View.GONE);
+                }
             }
 
             @Override
@@ -2066,6 +2090,214 @@ public final class MainActivity extends AppCompatActivity {
         bindFilterCheckbox(R.id.cbContSa, StationSettings.filterContinentSa(this), StationSettings::setFilterContinentSa);
         bindFilterCheckbox(R.id.cbContAn, StationSettings.filterContinentAn(this), StationSettings::setFilterContinentAn);
         bindFilterCheckbox(R.id.cbLotwOnly, StationSettings.filterLotwOnly(this), StationSettings::setFilterLotwOnly);
+    }
+
+    /** Real tab "3": mostly honest placeholders (no decoder-engine knobs for these yet). Call 1st is real, sharing the same StationSettings key as Settings' own "Calling CQ forces Call 1st" checkbox, so either one changes the real behavior in {@link #maybeForceCallFirst}. */
+    private void setUpAdvancedTab() {
+        CheckBox cbFirst = findViewById(R.id.cbFirst);
+        cbFirst.setChecked(StationSettings.forceCall1st(this));
+        cbFirst.setOnCheckedChangeListener((button, checked) -> StationSettings.setForceCall1st(this, checked));
+    }
+
+    private Spinner bindModeSpinner(int viewId, String[] options, String current, java.util.function.Consumer<String> onSelect) {
+        Spinner spinner = findViewById(viewId);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, options);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
+        int index = Arrays.asList(options).indexOf(current);
+        spinner.setSelection(index < 0 ? 0 : index);
+        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                onSelect.accept(options[position]);
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> parent) {
+            }
+        });
+        return spinner;
+    }
+
+    /** Real tab "Prefixes": cb_prefixFilter/pte_prefixFilter persist but aren't applied (no per-band prefix table); cb_ignoreCQTarget/le_ignoreCQXX are real, see {@link #isCqTargetFiltered}. */
+    private void setUpPrefixesTab() {
+        bindModeSpinner(R.id.prefixFilterModeSpinner, new String[]{"Off", "Include", "Exclude"},
+                StationSettings.prefixFilterMode(this), mode -> StationSettings.setPrefixFilterMode(this, mode));
+        EditText prefixText = findViewById(R.id.prefixFilterText);
+        prefixText.setText(StationSettings.prefixFilterText(this));
+        prefixText.addTextChangedListener(new SimpleTextWatcher(s -> StationSettings.setPrefixFilterText(this, s)));
+
+        bindModeSpinner(R.id.cqTargetModeSpinner, new String[]{"Off", "Include", "Exclude", "Show only", "Prefer"},
+                StationSettings.cqTargetMode(this), mode -> StationSettings.setCqTargetMode(this, mode));
+        EditText cqTargetText = findViewById(R.id.cqTargetList);
+        cqTargetText.setText(StationSettings.cqTargetList(this));
+        cqTargetText.addTextChangedListener(new SimpleTextWatcher(s -> StationSettings.setCqTargetList(this, s)));
+    }
+
+    /** Real tab "States": persists but isn't applied -- this port has no per-QSO US-state data source to check against. */
+    private void setUpStatesTab() {
+        bindModeSpinner(R.id.stateFilterModeSpinner, new String[]{"Off", "Include", "Exclude"},
+                StationSettings.stateFilterMode(this), mode -> StationSettings.setStateFilterMode(this, mode));
+        EditText stateText = findViewById(R.id.stateFilterText);
+        stateText.setText(StationSettings.stateFilterText(this));
+        stateText.addTextChangedListener(new SimpleTextWatcher(s -> StationSettings.setStateFilterText(this, s)));
+    }
+
+    /** Real tab "Ignore": the real app's own location for this already-working feature (see {@link #isIgnored}); Settings has its own copy of the same controls, both read/write the same StationSettings keys so they always agree. */
+    private void setUpIgnoreTab() {
+        CheckBox cbIgnoreAfterWD = findViewById(R.id.cbIgnoreAfterWD);
+        cbIgnoreAfterWD.setChecked(StationSettings.ignoreAfterWatchdog(this));
+        cbIgnoreAfterWD.setOnCheckedChangeListener((button, checked) -> StationSettings.setIgnoreAfterWatchdog(this, checked));
+
+        EditText ignoreListText = findViewById(R.id.ignoreListText);
+        ignoreListText.setText(String.join("\n", StationSettings.ignoreList(this)));
+        ignoreListText.addTextChangedListener(new SimpleTextWatcher(s ->
+                StationSettings.setIgnoreList(this, Arrays.asList(s.split("\n")))));
+
+        EditText resetMinutes = findViewById(R.id.ignoreListResetMinutes);
+        resetMinutes.setText(String.valueOf(StationSettings.ignoreListResetMinutes(this)));
+        resetMinutes.addTextChangedListener(new SimpleTextWatcher(s -> {
+            try {
+                StationSettings.setIgnoreListResetMinutes(this, Integer.parseInt(s.trim()));
+            } catch (NumberFormatException ignored) {
+            }
+        }));
+    }
+
+    /** Real tab "Alerts": New/New-on-band checkboxes reuse the same {@link WorkedIndex.Match} data {@link #isFiltered} computes, but flag a match in the log below instead of hiding it -- see {@link #maybeAlert}. Custom Alerts and the log itself are real too; the log is in-memory only (not persisted), matching it being a live session view in the real app, not a saved file. */
+    private void setUpAlertsTab() {
+        bindFilterCheckbox(R.id.cbAlertNewCall, StationSettings.alertFlag(this, "new_call", false),
+                (ctx, v) -> StationSettings.setAlertFlag(ctx, "new_call", v));
+        bindFilterCheckbox(R.id.cbAlertNewCallBand, StationSettings.alertFlag(this, "new_call_band", false),
+                (ctx, v) -> StationSettings.setAlertFlag(ctx, "new_call_band", v));
+        bindFilterCheckbox(R.id.cbAlertNewCountry, StationSettings.alertFlag(this, "new_country", false),
+                (ctx, v) -> StationSettings.setAlertFlag(ctx, "new_country", v));
+        bindFilterCheckbox(R.id.cbAlertNewCountryBand, StationSettings.alertFlag(this, "new_country_band", false),
+                (ctx, v) -> StationSettings.setAlertFlag(ctx, "new_country_band", v));
+        bindFilterCheckbox(R.id.cbAlertNewGrid, StationSettings.alertFlag(this, "new_grid", false),
+                (ctx, v) -> StationSettings.setAlertFlag(ctx, "new_grid", v));
+        bindFilterCheckbox(R.id.cbAlertNewGridBand, StationSettings.alertFlag(this, "new_grid_band", false),
+                (ctx, v) -> StationSettings.setAlertFlag(ctx, "new_grid_band", v));
+
+        EditText customAlerts = findViewById(R.id.customAlertsText);
+        customAlerts.setText(String.join(",", StationSettings.customAlerts(this)));
+        customAlerts.addTextChangedListener(new SimpleTextWatcher(s -> {
+            List<String> calls = new ArrayList<>();
+            for (String token : s.split(",")) {
+                if (!token.trim().isEmpty()) {
+                    calls.add(token.trim().toUpperCase(Locale.US));
+                }
+            }
+            StationSettings.setCustomAlerts(this, calls);
+        }));
+        alertsLogText = findViewById(R.id.alertsLogText);
+    }
+
+    /** Real tab "Others": Min Signal and Treat 73's as CQ are real (see {@link #onDecode}/{@link #maybeAutoCall}); Band hopping, Mode switching, AutoCQ alternate even/odd, and auto-call Priority persist but aren't applied -- all four need real scheduling/ranking logic this port's single-candidate "first qualifying CQ wins" auto-call model doesn't have. */
+    private void setUpOthersTab() {
+        EditText minSignal = findViewById(R.id.minSignalDbText);
+        minSignal.setText(String.valueOf(StationSettings.minSignalDb(this)));
+        minSignal.addTextChangedListener(new SimpleTextWatcher(s -> {
+            try {
+                StationSettings.setMinSignalDb(this, Integer.parseInt(s.trim()));
+            } catch (NumberFormatException ignored) {
+            }
+        }));
+
+        CheckBox cbIncl73 = findViewById(R.id.cbCQonlyIncl73);
+        cbIncl73.setChecked(StationSettings.treat73AsCq(this));
+        cbIncl73.setOnCheckedChangeListener((button, checked) -> StationSettings.setTreat73AsCq(this, checked));
+
+        bindModeSpinner(R.id.autoCallPrioritySpinner, new String[]{"Last decoded", "Signal strength", "Distance"},
+                StationSettings.menuChoice(this, "auto_call_priority", "Last decoded"),
+                choice -> StationSettings.setMenuChoice(this, "auto_call_priority", choice));
+    }
+
+    /** Minimal {@link TextWatcher} that forwards only the final text, for the many plain-text settings fields that don't need before/during callbacks. */
+    private static final class SimpleTextWatcher implements TextWatcher {
+        private final java.util.function.Consumer<String> onChanged;
+
+        SimpleTextWatcher(java.util.function.Consumer<String> onChanged) {
+            this.onChanged = onChanged;
+        }
+
+        @Override
+        public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+        }
+
+        @Override
+        public void onTextChanged(CharSequence s, int start, int before, int count) {
+        }
+
+        @Override
+        public void afterTextChanged(Editable s) {
+            onChanged.accept(s.toString());
+        }
+    }
+
+    /**
+     * Prefixes tab's "Ignore CQ DX from" (cb_ignoreCQTarget/le_ignoreCQXX): a real filter on
+     * which CQs {@link #maybeAutoCall} will answer, by the caller's continent or call prefix.
+     * "Show only"/"Prefer" behave the same as "Include" here -- a real but simplified subset,
+     * since this port's "first qualifying CQ wins" auto-call model has no ranked candidate list
+     * to prefer among, unlike the real app's own priority-queue sequencer.
+     */
+    private boolean isCqTargetFiltered(String caller) {
+        String mode = StationSettings.cqTargetMode(this);
+        if ("Off".equals(mode)) {
+            return false;
+        }
+        String list = StationSettings.cqTargetList(this);
+        if (list.trim().isEmpty()) {
+            return false;
+        }
+        CtyDatabase.Record record = ctyDatabase.lookup(caller);
+        boolean matches = false;
+        for (String token : list.split(",")) {
+            String t = token.trim().toUpperCase(Locale.US);
+            if (t.isEmpty()) {
+                continue;
+            }
+            if (t.equals(record.continent) || caller.toUpperCase(Locale.US).startsWith(t)) {
+                matches = true;
+                break;
+            }
+        }
+        return "Exclude".equals(mode) ? matches : !matches;
+    }
+
+    /**
+     * Alerts tab: flags (logs) a decode matching the user's chosen New/New-on-band criteria or
+     * Custom Alerts list, without hiding it -- the real, practical difference from Filtering,
+     * which hides a match instead. Both can be on at once.
+     */
+    private void maybeAlert(SlotDecode decode, String caller, String grid) {
+        if (caller == null || alertsLogText == null) {
+            return;
+        }
+        List<String> reasons = new ArrayList<>();
+        String upperCaller = caller.toUpperCase(Locale.US);
+        for (String custom : StationSettings.customAlerts(this)) {
+            if (upperCaller.startsWith(custom.toUpperCase(Locale.US))) {
+                reasons.add("custom alert " + custom);
+                break;
+            }
+        }
+        CtyDatabase.Record record = ctyDatabase.lookup(caller);
+        String band = currentBand == null ? "" : currentBand.adifBand();
+        String modeToCheck = StationSettings.highlightByMode(this) ? currentMode : "";
+        WorkedIndex.Match match = workedIndex.match(caller, grid == null ? "" : grid, record, band, modeToCheck,
+                StationSettings.onlyGridFieldsSought(this));
+        if (StationSettings.alertFlag(this, "new_call", false) && !match.callB4) reasons.add("new call");
+        if (StationSettings.alertFlag(this, "new_call_band", false) && !match.callB4onBand) reasons.add("new call on band");
+        if (StationSettings.alertFlag(this, "new_country", false) && !match.countryB4) reasons.add("new DXCC");
+        if (StationSettings.alertFlag(this, "new_country_band", false) && !match.countryB4onBand) reasons.add("new DXCC on band");
+        if (StationSettings.alertFlag(this, "new_grid", false) && !match.gridB4) reasons.add("new grid");
+        if (StationSettings.alertFlag(this, "new_grid_band", false) && !match.gridB4onBand) reasons.add("new grid on band");
+        if (reasons.isEmpty()) {
+            return;
+        }
+        alertsLogText.append(decode.hhmmss + " " + caller + ": " + String.join(", ", reasons) + "\n");
     }
 
     private interface FilterSetter {
@@ -2209,6 +2441,17 @@ public final class MainActivity extends AppCompatActivity {
                         if (watchdogTriggered) {
                             Toast.makeText(MainActivity.this,
                                     "Tx watchdog force-stopped a stuck transmission", Toast.LENGTH_LONG).show();
+                            // Ignore tab's "Auto ignore": real app's cb_IgnoreAfterWD.
+                            if (StationSettings.ignoreAfterWatchdog(MainActivity.this)) {
+                                String stuckCall = dxCallEditText.getText().toString().trim();
+                                if (!stuckCall.isEmpty()) {
+                                    List<String> updated = new ArrayList<>(StationSettings.ignoreList(MainActivity.this));
+                                    if (!updated.contains(stuckCall)) {
+                                        updated.add(stuckCall);
+                                        StationSettings.setIgnoreList(MainActivity.this, updated);
+                                    }
+                                }
+                            }
                         }
                         if (isSentAsFreeTextOrSeventyThree(msg) && StationSettings.disableTxOn73(MainActivity.this)) {
                             btnEnableTx.setChecked(false);

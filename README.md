@@ -3364,6 +3364,60 @@ checked and reverts to grey when unchecked (screenshot confirmed); Pounce
 toggles correctly as a real checkbox; no crashes throughout (`logcat`
 clean of `FATAL`/`AndroidRuntime` for this session's PID).
 
+**Next increment -- the tabWidget's remaining 6 real tabs.** This port's
+QSO-controls tab strip had only 3 of the real app's 9 real tabs (Standard,
+Fox/Hound, Filtering); added the other 6 -- Advanced (the real app's bare
+numeric tab "3"), Prefixes, States, Ignore, Alerts, Others -- confirmed
+against `widgets/mainwindow.ui`'s `tabWidget`. Real, working content where
+it was tractable; honest persisted-but-inert placeholders elsewhere, same
+"shape present, some wired, some not" pattern used throughout this app:
+
+- **Advanced**: Call 1st is real, sharing the same `StationSettings` key
+  as Settings' own "Calling CQ forces Call 1st" checkbox (both change the
+  same real behavior in `maybeForceCallFirst`). SWL isn't duplicated here
+  since it's the same real flag as View > SWL Mode. The rest (Auto Seq,
+  Sh, Measure, Max Drift, Submode, Sync, Tx#, F Tol, Tx CQ freq, T/R) are
+  decoder/engine internals this port's capture pipeline has no knob for
+  yet.
+- **Prefixes**: "Ignore CQ DX from" is real and applied in `maybeAutoCall`
+  (a separate filter from Filtering's own worked-before criteria, by the
+  CQer's continent or call prefix) -- confirmed against `mainwindow.cpp`'s
+  `cb_ignoreCQTarget`/`le_ignoreCQXX`. The per-band prefix-availability
+  filter persists but isn't applied -- no such table exists in this port.
+- **States**: persists but isn't applied -- this port has no per-QSO US-
+  state data source (no callbook lookup) to check against, same honest
+  reasoning as Filtering's own LOTW Only.
+- **Ignore**: the real app's own location for the Ignore List feature
+  this port already had working in Settings -- both now read/write the
+  same `StationSettings` keys, so they always agree. Added a real "Auto
+  ignore" (`cb_IgnoreAfterWD`): the current DX Call gets added to the
+  Ignore List whenever the Tx watchdog force-stops a stuck transmission.
+- **Alerts**: New/New-on-band checkboxes are real, reusing the same
+  `WorkedIndex.Match` data Filtering computes, but flagging a match in a
+  live log instead of hiding it (both can be on at once) -- a genuinely
+  new feature for this port, not previously implemented anywhere. Custom
+  Alerts (a comma-separated call/prefix list) is real too.
+- **Others**: Min Signal (dB) and "Treat 73's as CQ" are real -- the
+  latter feeds `isCqMessage`'s `include73` parameter for Auto Call only;
+  Pounce keeps its own fixed real behavior regardless, matching the real
+  app's own independent `is_73` check there. Band hopping, Mode switching,
+  AutoCQ alternate even/odd, and auto-call Priority persist but aren't
+  applied -- all four need real scheduling/ranking logic this port's
+  single-candidate "first qualifying CQ wins" auto-call model doesn't
+  have.
+
+The whole 9-tab strip (`TabLayout` + all 9 pages) is now a single shared
+`qso_tabs.xml`, included from both portrait and landscape `activity_main.xml`
+instead of two drifting inline copies, continuing this phase's established
+pattern.
+
+**Verified live**: all 9 tabs render and switch correctly (screenshot-
+confirmed Advanced/Ignore/Alerts/Others/Prefixes); Ignore's reset-interval
+field correctly shows the real on-device value (0 = never); live FT8
+decoding and New/Worked-B4 highlighting continued uninterrupted throughout
+(decode counter climbing, real Band Activity lines visible); no crashes
+(`logcat` clean of `FATAL`/`AndroidRuntime` for this session's PID).
+
 ## Building
 
 ```
