@@ -3562,6 +3562,30 @@ of `FATAL`/`AndroidRuntime` for this session's PID).
 With Phases 1-3 complete, continuing to Phase 4 (Wide Graph parity)
 next.
 
+### Phase 4 -- Wide Graph: already complete
+
+Checked `WaterfallActivity`/`activity_waterfall.xml` (built in an earlier
+part of this project) against the real `widegraph.ui`'s full widget list
+and found it already matches nearly 1:1: Bins/Pixel (`bppSpinBox`), Start
+Hz (`fStartSpinBox`), N Avg (`waterfallAvgSpinBox`), Palette + Adjust...
+(`paletteComboBox`/`adjust_palette_push_button`), Flatten/Ref Spec/Bars/
+Clear on band change (`cbFlatten`/`cbRef`/`cbBars`/`cbClear`), Spec source
+(`spec2dComboBox`), Smooth (`smoSpinBox`), Spec % (`sbPercent2dPlot`), and
+both Zero/Gain slider pairs (`zeroSlider`/`gainSlider`/`zero2dSlider`/
+`gain2dSlider`) -- all real and wired, not placeholders. The one real
+control deliberately left out is `fSplitSpinBox` (Split Hz), already
+documented in `WaterfallActivity`'s own class comment as JT9-only, and
+this port has no JT9 decode support to split from.
+
+**Verified live**: reopened the Waterfall window after this session's
+other changes -- real spectrum curve and waterfall history still
+rendering live decode activity, the full controls panel (all fields
+above, including the previously-saved "User defined" palette and a
+non-default Spec % of 30) still present and functioning; no crashes.
+
+No code changes were needed for this phase. Continuing to Phase 5
+(Settings tabs tightening) next.
+
 ## Building
 
 ```
