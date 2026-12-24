@@ -1,6 +1,8 @@
 package com.wsjtz.android;
 
 import android.Manifest;
+import android.app.DatePickerDialog;
+import android.app.TimePickerDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -930,34 +932,154 @@ public final class MainActivity extends AppCompatActivity {
         }
     }
 
-    /** Main screen's Log QSO button: a manual-entry form, since this port has no QSO-automation state to log from automatically. */
+    // Real app's logqso.cpp prop_modes list, id/name pairs, first entry blank (no prop mode logged).
+    private static final String[][] PROP_MODES = {
+            {"", ""}, {"AS", "Aircraft scatter"}, {"AUE", "Aurora-E"}, {"AUR", "Aurora"},
+            {"BS", "Back scatter"}, {"ECH", "Echolink"}, {"EME", "Earth-moon-earth"},
+            {"ES", "Sporadic E"}, {"F2", "F2 Reflection"}, {"FAI", "Field aligned irregularities"},
+            {"INTERNET", "Internet-assisted"}, {"ION", "Ionoscatter"}, {"IRL", "IRLP"},
+            {"MS", "Meteor scatter"}, {"RPT", "Non-satellite repeater or transponder"},
+            {"RS", "Rain scatter"}, {"SAT", "Satellite"}, {"TEP", "Trans-equatorial"},
+            {"TR", "Tropospheric ducting"},
+    };
+
+    /**
+     * Main screen's Log QSO button: real logqso.ui field set (see LogQSO::initLogQSO/accept).
+     * Start/End default to "now" rather than the decode sequence's actual QSO start/end, since
+     * this port has no QSO-automation state tracking those moments to prefill from -- editable
+     * via the same date+time pickers either way, same as the real app's QDateTimeEdit widgets.
+     */
     private void showLogQsoDialog() {
         View view = LayoutInflater.from(this).inflate(R.layout.dialog_log_qso, null);
         EditText callInput = view.findViewById(R.id.logQsoCall);
         EditText gridInput = view.findViewById(R.id.logQsoGrid);
         EditText rstSentInput = view.findViewById(R.id.logQsoRstSent);
         EditText rstRcvdInput = view.findViewById(R.id.logQsoRstRcvd);
+        EditText modeInput = view.findViewById(R.id.logQsoMode);
+        EditText bandInput = view.findViewById(R.id.logQsoBand);
+        EditText nameInput = view.findViewById(R.id.logQsoName);
+        EditText txPowerInput = view.findViewById(R.id.logQsoTxPower);
+        CheckBox retainTxPower = view.findViewById(R.id.logQsoRetainTxPower);
+        EditText commentsInput = view.findViewById(R.id.logQsoComments);
+        CheckBox retainComments = view.findViewById(R.id.logQsoRetainComments);
+        EditText operatorInput = view.findViewById(R.id.logQsoOperator);
+        EditText exchSentInput = view.findViewById(R.id.logQsoExchSent);
+        EditText exchRcvdInput = view.findViewById(R.id.logQsoExchRcvd);
+        Spinner propModeSpinner = view.findViewById(R.id.logQsoPropMode);
+        CheckBox retainPropMode = view.findViewById(R.id.logQsoRetainPropMode);
+        Button startButton = view.findViewById(R.id.logQsoStartDateTime);
+        Button endButton = view.findViewById(R.id.logQsoEndDateTime);
+
+        callInput.setText(dxCallEditText.getText().toString().trim().toUpperCase(Locale.US));
+        gridInput.setText(dxGridEditText.getText().toString().trim().toUpperCase(Locale.US));
+        modeInput.setText(currentMode);
+        bandInput.setText(currentBand == null ? "" : currentBand.adifBand());
+        nameInput.setText("");
+        operatorInput.setText(StationSettings.opCall(this));
+
+        retainTxPower.setChecked(StationSettings.logQsoRetainTxPower(this));
+        txPowerInput.setText(retainTxPower.isChecked() ? StationSettings.logQsoTxPower(this) : "");
+
+        retainComments.setChecked(StationSettings.logQsoRetainComments(this));
+        String rstSentNow = "";
+        String rstRcvdNow = "";
+        if (StationSettings.reportInComments(this)) {
+            String t = currentMode;
+            if (!rstSentNow.isEmpty()) t += "  Sent: " + rstSentNow;
+            if (!rstRcvdNow.isEmpty()) t += "  Rcvd: " + rstRcvdNow;
+            commentsInput.setText(t);
+        } else {
+            commentsInput.setText(retainComments.isChecked() ? StationSettings.logQsoComments(this) : "");
+        }
+
+        ArrayAdapter<String> propAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item);
+        propAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        for (String[] mode : PROP_MODES) {
+            propAdapter.add(mode[1]);
+        }
+        propModeSpinner.setAdapter(propAdapter);
+        retainPropMode.setChecked(StationSettings.logQsoRetainPropMode(this));
+        if (retainPropMode.isChecked()) {
+            String retained = StationSettings.logQsoPropMode(this);
+            for (int i = 0; i < PROP_MODES.length; i++) {
+                if (PROP_MODES[i][0].equals(retained)) {
+                    propModeSpinner.setSelection(i);
+                    break;
+                }
+            }
+        } else {
+            propModeSpinner.setSelection(0);
+        }
+
+        java.util.Calendar startCal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
+        java.util.Calendar endCal = (java.util.Calendar) startCal.clone();
+        java.text.SimpleDateFormat displayFormat = new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.US);
+        displayFormat.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+        startButton.setText(displayFormat.format(startCal.getTime()));
+        endButton.setText(displayFormat.format(endCal.getTime()));
+        startButton.setOnClickListener(v -> pickDateTime(startCal, () -> startButton.setText(displayFormat.format(startCal.getTime()))));
+        endButton.setOnClickListener(v -> pickDateTime(endCal, () -> endButton.setText(displayFormat.format(endCal.getTime()))));
 
         new AlertDialog.Builder(this)
                 .setTitle("Log QSO (" + currentMode + ")")
                 .setView(view)
-                .setPositiveButton("Log", (dialog, which) -> {
-                    String call = callInput.getText().toString().trim().toUpperCase(Locale.US);
+                .setPositiveButton("OK", (dialog, which) -> {
+                    String call = sanitizeForLog(callInput.getText().toString().trim().toUpperCase(Locale.US));
                     if (call.isEmpty()) {
                         Toast.makeText(this, "Call is required", Toast.LENGTH_SHORT).show();
                         return;
                     }
-                    String grid = gridInput.getText().toString().trim().toUpperCase(Locale.US);
-                    String rstSent = rstSentInput.getText().toString().trim();
-                    String rstRcvd = rstRcvdInput.getText().toString().trim();
-                    AdifLog.append(this, call, grid, currentMode, currentBand == null ? "" : currentBand.adifBand(),
-                            rstSent, rstRcvd, StationSettings.myCall(this), StationSettings.myGrid(this));
+                    String grid = sanitizeForLog(gridInput.getText().toString().trim().toUpperCase(Locale.US));
+                    String mode = sanitizeForLog(modeInput.getText().toString().trim());
+                    String band = sanitizeForLog(bandInput.getText().toString().trim());
+                    String rstSent = sanitizeForLog(rstSentInput.getText().toString().trim());
+                    String rstRcvd = sanitizeForLog(rstRcvdInput.getText().toString().trim());
+                    String name = sanitizeForLog(nameInput.getText().toString().trim());
+                    String txPower = sanitizeForLog(txPowerInput.getText().toString().trim());
+                    String comments = sanitizeForLog(commentsInput.getText().toString().trim());
+                    String operatorCall = sanitizeForLog(operatorInput.getText().toString().trim());
+                    String exchSent = sanitizeForLog(exchSentInput.getText().toString().trim());
+                    String exchRcvd = sanitizeForLog(exchRcvdInput.getText().toString().trim());
+                    int propIndex = propModeSpinner.getSelectedItemPosition();
+                    String propMode = propIndex >= 0 ? PROP_MODES[propIndex][0] : "";
+
+                    StationSettings.setLogQsoRetainTxPower(this, retainTxPower.isChecked());
+                    StationSettings.setLogQsoTxPower(this, txPower);
+                    StationSettings.setLogQsoRetainComments(this, retainComments.isChecked());
+                    StationSettings.setLogQsoComments(this, comments);
+                    StationSettings.setLogQsoRetainPropMode(this, retainPropMode.isChecked());
+                    StationSettings.setLogQsoPropMode(this, propMode);
+
+                    AdifLog.append(this, call, grid, mode, band, rstSent, rstRcvd,
+                            StationSettings.myCall(this), StationSettings.myGrid(this),
+                            startCal.getTime(), endCal.getTime(), name, txPower, comments,
+                            operatorCall, propMode, exchSent, exchRcvd);
                     refreshWorkedIndex();
                     renderBandActivity();
                     Toast.makeText(this, "Logged " + call, Toast.LENGTH_SHORT).show();
                 })
                 .setNegativeButton("Cancel", null)
                 .show();
+    }
+
+    /** Real app's LogQSO::accept(): strips control characters so a decoded/pasted newline can't inject a spurious ADIF record. */
+    private static String sanitizeForLog(String s) {
+        return s.replaceAll("[\\x00-\\x1F\\x7F]", "");
+    }
+
+    /** Chained DatePickerDialog -> TimePickerDialog, UTC, standing in for the real app's single QDateTimeEdit widget. */
+    private void pickDateTime(java.util.Calendar calendar, Runnable onChanged) {
+        new DatePickerDialog(this, (view, year, month, day) -> {
+            calendar.set(java.util.Calendar.YEAR, year);
+            calendar.set(java.util.Calendar.MONTH, month);
+            calendar.set(java.util.Calendar.DAY_OF_MONTH, day);
+            new TimePickerDialog(this, (timeView, hour, minute) -> {
+                calendar.set(java.util.Calendar.HOUR_OF_DAY, hour);
+                calendar.set(java.util.Calendar.MINUTE, minute);
+                calendar.set(java.util.Calendar.SECOND, 0);
+                onChanged.run();
+            }, calendar.get(java.util.Calendar.HOUR_OF_DAY), calendar.get(java.util.Calendar.MINUTE), true).show();
+        }, calendar.get(java.util.Calendar.YEAR), calendar.get(java.util.Calendar.MONTH), calendar.get(java.util.Calendar.DAY_OF_MONTH)).show();
     }
 
     private void applyDecodedTextSize() {

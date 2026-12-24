@@ -3456,6 +3456,64 @@ structurally complete: real menu bar, Call Info panel, real status bar,
 real bottom button row, all 9 real tabWidget tabs, and the real per-mode
 controls-panel swap. Continuing to Phase 2 (Log QSO dialog) next.
 
+### Phase 2 -- the real Log QSO dialog
+
+Replaced the previous 4-field placeholder (Call/Grid/RST Sent/RST Rcvd)
+with the real `logqso.ui` field set, confirmed widget-for-widget: Call,
+Start/End (date+time, UTC), Mode, Band, Rpt Sent, Rpt Rcvd, Grid, Name,
+Tx power + Retain, Comments + Retain, Operator, Exch sent/Rcvd, Prop Mode
+(the real app's full 19-entry list, e.g. Aircraft scatter/Aurora/Earth-
+moon-earth/Meteor scatter/Satellite) + Retain, Cancel/OK -- against
+`widgets/logqso.cpp`'s `LogQSO::initLogQSO`/`accept`.
+
+Real behavior ported, not just the field shapes:
+- The three "Retain" checkboxes persist their value across dialog opens,
+  same as the real app's `loadSettings`/`storeSettings`.
+- "dB reports to comments" (Settings > Reporting, newly wired from a
+  disabled placeholder) prefills Comments with "`<mode>  Sent: <rst>
+  Rcvd: <rst>`", same as `report_in_comments()`.
+- Operator defaults from a new "Op Call" field (Settings > Reporting,
+  also newly wired), itself falling back to My Call when blank -- same
+  `opCall()` fallback the real `Configuration` class uses.
+- Exch sent/Rcvd feed the same `stx`/`srx` ADIF-field heuristic as
+  `QSOToADIF`: the last space-separated word of Exch sent, or the second
+  word of a 2-word Exch rcvd, becomes the logged serial number if it's
+  purely numeric.
+- `AdifLog.append` gained the real app's FT2/FT4/FST4/Q65 -> ADIF mode
+  "MFSK" + submode substitution, and now writes `tx_pwr`/`comment`/
+  `name`/`operator`/`prop_mode`/`freq`/real Start-End timestamps instead
+  of always stamping "now" -- all still correctly omitted when blank,
+  matching the real app's own conditional `if(x!="")` writes field by
+  field.
+- Start/End default to "now" rather than the real app's actual QSO
+  start/end moments, since this port's simplified auto-call model has no
+  decode-sequence state tracking those instants to prefill from --
+  editable via chained `DatePickerDialog`/`TimePickerDialog` either way,
+  standing in for the real app's single `QDateTimeEdit` widget.
+- Control characters are sanitized out of every text field before it
+  reaches the ADIF record, matching `LogQSO::accept`'s own CR/LF/TAB
+  stripping (a decoded/pasted newline could otherwise inject a spurious
+  ADIF record).
+
+Contest-specific logic in the real `accept()` -- the exchange-required
+validation gate and `CabrilloLog::add_QSO` -- was left out: this port has
+no `SpecialOperatingActivity`/contest concept at all yet, since Cabrillo
+contest logging is its own later phase (Phase 6), not something to
+half-implement here.
+
+**Verified live**: filled in a full test QSO (K1ABC, Exch sent "5W 599",
+both Retain checkboxes, Start/End set to two different times via the
+date/time pickers) and confirmed via the actual on-device ADIF file
+(this session's test device had an external log file linked from an
+earlier phase, so the write correctly landed there instead of this app's
+own default file -- exactly the linked-file behavior Settings > Reporting
+already documents) that every field came through correctly: real call/
+mode/band, the two distinct timestamps, `operator`, and `<stx:3>599`
+correctly extracted from "5W 599"; empty fields (grid, name, tx_pwr,
+comment, prop_mode, srx) were correctly omitted rather than written
+blank; no crashes (`logcat` clean of `FATAL`/`AndroidRuntime` for this
+session's PID).
+
 ## Building
 
 ```

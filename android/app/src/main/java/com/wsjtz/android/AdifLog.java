@@ -189,20 +189,36 @@ final class AdifLog {
     /** Appends one QSO record, creating the file (with an ADIF header) first if it doesn't exist yet. */
     static void append(Context context, String call, String grid, String mode, String band,
                         String rstSent, String rstRcvd, String myCall, String myGrid) {
+        append(context, call, grid, mode, band, rstSent, rstRcvd, myCall, myGrid,
+                new Date(), new Date(), "", "", "", "", "", "", "");
+    }
+
+    /**
+     * Full real field set, confirmed against logbook.cpp's QSOToADIF: adds name/tx_pwr/comment/
+     * operator/prop_mode/freq, real start/end timestamps instead of "now", and the same
+     * exchange-to-stx/srx heuristic the real app uses (last/first space-separated word of the
+     * exchange text, if numeric, becomes the serial number).
+     */
+    static void append(Context context, String call, String grid, String mode, String band,
+                        String rstSent, String rstRcvd, String myCall, String myGrid,
+                        Date startUtc, Date endUtc, String name, String txPower, String comments,
+                        String operatorCall, String propMode, String exchSent, String exchRcvd) {
         SimpleDateFormat dateFormat = new SimpleDateFormat("yyyyMMdd", Locale.US);
         SimpleDateFormat timeFormat = new SimpleDateFormat("HHmmss", Locale.US);
         dateFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
         timeFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
-        Date now = new Date();
-        String date = dateFormat.format(now);
-        String time = timeFormat.format(now);
 
         StringBuilder sb = new StringBuilder();
         sb.append(adifField("call", call));
         if (!isEmpty(grid)) {
             sb.append(adifField("gridsquare", grid));
         }
-        sb.append(adifField("mode", mode));
+        // Real app's QSOToADIF: FT2/FT4/FST4/Q65 log as ADIF mode "MFSK" with the real mode as submode.
+        if (mode.equals("FT2") || mode.equals("FT4") || mode.equals("FST4") || mode.equals("Q65")) {
+            sb.append(adifField("mode", "MFSK")).append(adifField("submode", mode));
+        } else {
+            sb.append(adifField("mode", mode));
+        }
         if (!isEmpty(band)) {
             sb.append(adifField("band", band));
         }
@@ -212,19 +228,69 @@ final class AdifLog {
         if (!isEmpty(rstRcvd)) {
             sb.append(adifField("rst_rcvd", rstRcvd));
         }
-        sb.append(adifField("qso_date", date))
-                .append(adifField("time_on", time))
-                .append(adifField("qso_date_off", date))
-                .append(adifField("time_off", time));
+        sb.append(adifField("qso_date", dateFormat.format(startUtc)))
+                .append(adifField("time_on", timeFormat.format(startUtc)))
+                .append(adifField("qso_date_off", dateFormat.format(endUtc)))
+                .append(adifField("time_off", timeFormat.format(endUtc)));
         if (!isEmpty(myCall)) {
             sb.append(adifField("station_callsign", myCall));
         }
         if (!isEmpty(myGrid)) {
             sb.append(adifField("my_gridsquare", myGrid));
         }
+        if (!isEmpty(txPower)) {
+            sb.append(adifField("tx_pwr", txPower));
+        }
+        if (!isEmpty(comments)) {
+            sb.append(adifField("comment", comments));
+        }
+        if (!isEmpty(name)) {
+            sb.append(adifField("name", name));
+        }
+        if (!isEmpty(operatorCall)) {
+            sb.append(adifField("operator", operatorCall));
+        }
+        if (!isEmpty(propMode)) {
+            sb.append(adifField("prop_mode", propMode));
+        }
+        String stx = exchangeSerial(exchSent, true);
+        if (!isEmpty(stx)) {
+            sb.append(adifField("stx", stx));
+        }
+        String srx = exchangeSerial(exchRcvd, false);
+        if (!isEmpty(srx)) {
+            sb.append(adifField("srx", srx));
+        }
         sb.append("<eor>\n");
 
         appendRaw(context, sb.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Real app's QSOToADIF: a space-separated exchange's serial number is the last word for
+     * xSent (stx) and the second word for a 2-word xRcvd (srx), if that word is purely numeric.
+     */
+    private static String exchangeSerial(String exchange, boolean sent) {
+        if (isEmpty(exchange)) {
+            return "";
+        }
+        String[] words = exchange.trim().split("\\s+");
+        if (sent) {
+            String last = words[words.length - 1];
+            return isNumeric(last) ? last : "";
+        }
+        if (words.length == 2 && isNumeric(words[1])) {
+            return words[1];
+        }
+        return "";
+    }
+
+    private static boolean isNumeric(String s) {
+        if (s.isEmpty()) return false;
+        for (int i = 0; i < s.length(); i++) {
+            if (!Character.isDigit(s.charAt(i))) return false;
+        }
+        return true;
     }
 
     /**

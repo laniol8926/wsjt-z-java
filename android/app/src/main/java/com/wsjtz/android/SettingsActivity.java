@@ -727,9 +727,11 @@ public final class SettingsActivity extends AppCompatActivity {
         addDisabledCheckbox(page, "Prompt me to log QSO");
         addDisabledCheckbox(page, "Log automatically (contesting only)");
         addDisabledCheckbox(page, "Convert mode to RTTY");
-        addDisabledCheckbox(page, "dB reports to comments");
+        addCheckbox(page, "dB reports to comments", StationSettings.reportInComments(this),
+                checked -> StationSettings.setReportInComments(this, checked));
         addDisabledCheckbox(page, "Clear DX call and grid after logging");
-        addDisabledRow(page, "Op Call");
+        addEditText(page, "Op Call", StationSettings.opCall(this),
+                text -> StationSettings.setOpCall(this, text));
 
         addHeader(page, "Network Services");
         addDisabledCheckbox(page, "Enable PSK Reporter Spotting");

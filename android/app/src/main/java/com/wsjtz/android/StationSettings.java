@@ -186,6 +186,65 @@ final class StationSettings {
         prefs(context).edit().putString(KEY_MY_GRID, grid.trim()).apply();
     }
 
+    /** Settings' Station Details: Configuration.ui's Operator Call Sign -- defaults to My Call, same as the real app's own Configuration::opCall() fallback. */
+    static String opCall(Context context) {
+        String stored = prefs(context).getString("op_call", "");
+        return stored.isEmpty() ? myCall(context) : stored;
+    }
+
+    static void setOpCall(Context context, String call) {
+        prefs(context).edit().putString("op_call", call.trim()).apply();
+    }
+
+    /** Settings' "Log reports in comments": Configuration.ui's report_in_comments, used by Log QSO to prefill Comments with "<mode>  Sent: <rst>  Rcvd: <rst>". */
+    static boolean reportInComments(Context context) {
+        return flag(context, "report_in_comments", false);
+    }
+
+    static void setReportInComments(Context context, boolean value) {
+        setFlag(context, "report_in_comments", value);
+    }
+
+    /** Log QSO dialog's three "Retain" checkboxes + their retained values, same shape as the real app's LogQSO::loadSettings/storeSettings. */
+    static boolean logQsoRetainTxPower(Context context) {
+        return flag(context, "log_qso_retain_tx_power", false);
+    }
+    static void setLogQsoRetainTxPower(Context context, boolean value) {
+        setFlag(context, "log_qso_retain_tx_power", value);
+    }
+    static String logQsoTxPower(Context context) {
+        return prefs(context).getString("log_qso_tx_power", "");
+    }
+    static void setLogQsoTxPower(Context context, String value) {
+        prefs(context).edit().putString("log_qso_tx_power", value).apply();
+    }
+
+    static boolean logQsoRetainComments(Context context) {
+        return flag(context, "log_qso_retain_comments", false);
+    }
+    static void setLogQsoRetainComments(Context context, boolean value) {
+        setFlag(context, "log_qso_retain_comments", value);
+    }
+    static String logQsoComments(Context context) {
+        return prefs(context).getString("log_qso_comments", "");
+    }
+    static void setLogQsoComments(Context context, String value) {
+        prefs(context).edit().putString("log_qso_comments", value).apply();
+    }
+
+    static boolean logQsoRetainPropMode(Context context) {
+        return flag(context, "log_qso_retain_prop_mode", false);
+    }
+    static void setLogQsoRetainPropMode(Context context, boolean value) {
+        setFlag(context, "log_qso_retain_prop_mode", value);
+    }
+    static String logQsoPropMode(Context context) {
+        return prefs(context).getString("log_qso_prop_mode", "");
+    }
+    static void setLogQsoPropMode(Context context, String value) {
+        prefs(context).edit().putString("log_qso_prop_mode", value).apply();
+    }
+
     static int preferredAudioDeviceId(Context context) {
         return prefs(context).getInt(KEY_AUDIO_DEVICE_ID, NO_DEVICE_ID);
     }

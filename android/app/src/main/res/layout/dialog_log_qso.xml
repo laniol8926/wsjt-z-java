@@ -1,9 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- Real app's logqso.ui: full field set, confirmed widget-for-widget. -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+<LinearLayout
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:padding="16dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Click OK to confirm the following QSO:" />
 
     <EditText
         android:id="@+id/logQsoCall"
@@ -12,22 +21,74 @@
         android:hint="Call"
         android:inputType="textCapCharacters" />
 
-    <EditText
-        android:id="@+id/logQsoGrid"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:hint="Grid (optional)"
-        android:inputType="textCapCharacters" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Start" />
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="End" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <Button android:id="@+id/logQsoStartDateTime" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textAllCaps="false" />
+        <Button android:id="@+id/logQsoEndDateTime" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textAllCaps="false" />
+    </LinearLayout>
 
-    <EditText
-        android:id="@+id/logQsoRstSent"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:hint="RST Sent (optional)" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Mode" />
+            <EditText android:id="@+id/logQsoMode" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Band" />
+            <EditText android:id="@+id/logQsoBand" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Rpt Sent" />
+            <EditText android:id="@+id/logQsoRstSent" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Rpt Rcvd" />
+            <EditText android:id="@+id/logQsoRstRcvd" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Grid" />
+            <EditText android:id="@+id/logQsoGrid" android:layout_width="match_parent" android:layout_height="wrap_content" android:inputType="textCapCharacters" />
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Name" />
+            <EditText android:id="@+id/logQsoName" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        </LinearLayout>
+    </LinearLayout>
 
-    <EditText
-        android:id="@+id/logQsoRstRcvd"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:hint="RST Rcvd (optional)" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:layout_marginTop="8dp">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tx power " android:gravity="center_vertical" />
+        <EditText android:id="@+id/logQsoTxPower" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
+        <CheckBox android:id="@+id/logQsoRetainTxPower" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Retain" />
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Comments " android:gravity="center_vertical" />
+        <EditText android:id="@+id/logQsoComments" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
+        <CheckBox android:id="@+id/logQsoRetainComments" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Retain" />
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Operator " android:gravity="center_vertical" />
+        <EditText android:id="@+id/logQsoOperator" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:inputType="textCapCharacters" />
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Exch sent " android:gravity="center_vertical" />
+        <EditText android:id="@+id/logQsoExchSent" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text=" Rcvd " android:gravity="center_vertical" />
+        <EditText android:id="@+id/logQsoExchRcvd" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
+    </LinearLayout>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Prop Mode " android:gravity="center_vertical" />
+        <Spinner android:id="@+id/logQsoPropMode" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" />
+        <CheckBox android:id="@+id/logQsoRetainPropMode" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Retain" />
+    </LinearLayout>
 </LinearLayout>
+</ScrollView>
