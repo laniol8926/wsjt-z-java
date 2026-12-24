@@ -3325,6 +3325,45 @@ capture loop found in the log is from a prior day's session, a
 pre-existing capture-engine issue, not from this change, and not yet
 root-caused).
 
+**Next increment -- the real bottom button row.** Replaced the
+placeholder labels/widget kinds with the real `L_Buttons` row verbatim:
+widget-for-widget order, text, and type against `widgets/mainwindow.ui`
+(`cbCQonly` -> a real `CheckBox` reading "CQ only", not a `ToggleButton`;
+`cb_autoCallNext` -> a real `CheckBox` reading "Pounce", not a disabled
+placeholder). Added the two buttons this port was missing entirely:
+`ClrAvgButton` ("Clear Avg", shown only when Decode > Enable averaging is
+checked, matching the real app's own `ui->ClrAvgButton->setVisible(b)`)
+and `pbBestSP` ("Best S+P", shown only in FT4/FT2 -- `ui->pbBestSP
+->setVisible((m_mode=="FT4" or m_mode=="FT2"))`); both are honest inert
+placeholders since this port has no message-averaging accumulator or
+Fox/Hound backend yet. `monitorButton`/`autoButton`/`tuneButton` now use
+the real app's exact checked-state colors (green/red/red, via two new
+`toggle_green_when_checked.xml`/`toggle_red_when_checked.xml` selector
+drawables) instead of changing their label text when toggled -- the real
+app's own QSS never changes `monitorButton`'s/`autoButton`'s/`tuneButton`'s
+text, only its background. The whole row is now a single shared
+`bottom_button_row.xml`, included from both portrait and landscape
+`activity_main.xml` (same pattern as `menu_bar`/`status_bar`/
+`call_info_panel`), replacing what had drifted into two near-duplicate
+inline copies.
+
+Found and implemented a genuinely missing real feature while confirming
+the Pounce checkbox's real behavior in `mainwindow.cpp`: unlike Auto Call
+(any qualifying new caller), Pounce (`cb_autoCallNext`) targets only the
+station already typed into DX Call, firing the instant that exact call
+sends a CQ or a 73/RR73; the real app also auto-arms Tx if it wasn't
+already (`auto_tx_mode(true)`) and un-checks Pounce after it fires once --
+a one-shot "get me this station" request, not a sticky preference. Added
+`StationSettings.pounce`/`setPounce` and a new `maybePounce()` (called
+first in `onDecode`, before the existing `maybeForceCallFirst`/
+`maybeAutoCall`, so Pounce's target isn't overwritten by them first).
+
+**Verified live**: CQ only renders as a real checkbox; Monitor shows solid
+green while checked (screenshot confirmed); Enable Tx shows solid red while
+checked and reverts to grey when unchecked (screenshot confirmed); Pounce
+toggles correctly as a real checkbox; no crashes throughout (`logcat`
+clean of `FATAL`/`AndroidRuntime` for this session's PID).
+
 ## Building
 
 ```

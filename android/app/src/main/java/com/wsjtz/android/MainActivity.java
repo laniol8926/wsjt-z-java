@@ -130,8 +130,10 @@ public final class MainActivity extends AppCompatActivity {
     private ToggleButton btnEnableTx;
     private Button btnHaltTx;
     private ToggleButton btnTune;
-    private ToggleButton btnPounce;
-    private ToggleButton btnCqOnly;
+    private CheckBox btnPounce;
+    private CheckBox btnCqOnly;
+    private Button btnClrAvg;
+    private ToggleButton pbBestSP;
     private EditText dxCallEditText;
     private EditText dxGridEditText;
     private View callInfoPanel;
@@ -330,9 +332,23 @@ public final class MainActivity extends AppCompatActivity {
         btnTune = findViewById(R.id.btnTune);
         btnPounce = findViewById(R.id.btnPounce);
         btnCqOnly = findViewById(R.id.btnCqOnly);
+        btnClrAvg = findViewById(R.id.btnClrAvg);
+        pbBestSP = findViewById(R.id.pbBestSP);
         // Real app (on_cbCQonly_toggled): not persisted across restarts, so it always starts
         // unchecked here too -- a per-session filter, not a sticky preference.
         btnCqOnly.setOnCheckedChangeListener((button, checked) -> renderBandActivity());
+
+        // Real app's cb_autoCallNext: unlike cbAutoCall (any qualifying new caller), Pounce
+        // targets only the station already typed into DX Call, the instant it CQs or sends 73.
+        btnPounce.setChecked(StationSettings.pounce(this));
+        btnPounce.setOnCheckedChangeListener((button, checked) -> StationSettings.setPounce(this, checked));
+
+        // Real app's ClrAvgButton/pbBestSP visibility: averaging-dependent and FT4/FT2-only
+        // respectively. Neither has real backend behind it yet (no message-average accumulator,
+        // no Fox/Hound), so both are present and correctly shown/hidden but inert on tap, same
+        // "shape present, some wired, some not" precedent used throughout this port.
+        btnClrAvg.setVisibility(StationSettings.menuFlag(this, "include_averaging", false) ? View.VISIBLE : View.GONE);
+        pbBestSP.setVisibility("FT4".equals(currentMode) || "FT2".equals(currentMode) ? View.VISIBLE : View.GONE);
         dxCallEditText = findViewById(R.id.dxCallEditText);
 
         dxCallEditText.setText(StationSettings.dxCall(this));
@@ -1052,6 +1068,7 @@ public final class MainActivity extends AppCompatActivity {
         }
         runOnUiThread(() -> {
             bandActivityDecodes.add(decode);
+            maybePounce(decode);
             maybeForceCallFirst(decode);
             maybeAutoCall(decode);
             renderBandActivity();
@@ -1060,6 +1077,41 @@ public final class MainActivity extends AppCompatActivity {
             statusDate.setText(new java.text.SimpleDateFormat("yyyy-MMM-dd", Locale.US)
                     .format(new java.util.Date()));
         });
+    }
+
+    /**
+     * Bottom row's Pounce checkbox (real app's cb_autoCallNext): unlike Auto Call (any
+     * qualifying new caller), this targets only the station already typed into DX Call, firing
+     * the instant that exact call is heard sending a CQ or a 73/RR73 -- and, matching the real
+     * app, auto-arms Tx if it wasn't already and un-checks itself after firing once (a one-shot
+     * "get me this station" request, not a sticky preference like Auto Call).
+     */
+    private void maybePounce(SlotDecode decode) {
+        if (!StationSettings.pounce(this) || txEngine.isTransmitting()) {
+            return;
+        }
+        String myCall = StationSettings.myCall(this);
+        if (myCall.isEmpty()) {
+            return;
+        }
+        String dxCall = dxCallEditText.getText().toString().trim();
+        if (dxCall.isEmpty() || !isCqMessage(decode.message, true)) {
+            return;
+        }
+        String caller = extractCallsign(decode.message, myCall);
+        if (caller == null || !caller.equalsIgnoreCase(dxCall)) {
+            return;
+        }
+        String grid = extractGrid(decode.message);
+        if (grid != null) {
+            dxGridEditText.setText(grid);
+        }
+        selectTxSlot(1); // Tx2: reply to their call
+        if (!btnEnableTx.isChecked()) {
+            btnEnableTx.setChecked(true);
+        }
+        btnPounce.setChecked(false); // real app's own ui->cb_autoCallNext->setChecked(false): one-shot
+        Toast.makeText(this, "Pounce: calling " + caller, Toast.LENGTH_SHORT).show();
     }
 
     /**
@@ -1665,6 +1717,7 @@ public final class MainActivity extends AppCompatActivity {
             currentMode = mode;
             engine.setMode(currentMode);
             statusMode.setText(currentMode);
+            pbBestSP.setVisibility("FT4".equals(currentMode) || "FT2".equals(currentMode) ? View.VISIBLE : View.GONE);
             if (btnMonitor.isChecked()) {
                 statusBarText.setText("Rx -- monitoring " + currentMode);
             }
@@ -1680,7 +1733,11 @@ public final class MainActivity extends AppCompatActivity {
         entries.add(flagEntry("Use multi-threaded FT8 decoder", "use_mt_ft8", true));
         entries.add(submenu("Parameters", buildParametersMenu()));
         entries.add(separator());
-        entries.add(flagEntry("Enable averaging", "include_averaging", false));
+        boolean averaging = StationSettings.menuFlag(this, "include_averaging", false);
+        entries.add(checkable("Enable averaging", averaging, () -> {
+            StationSettings.setMenuFlag(this, "include_averaging", !averaging);
+            btnClrAvg.setVisibility(!averaging ? View.VISIBLE : View.GONE);
+        }));
         entries.add(flagEntry("Enable deep search", "include_correlation", false));
         entries.add(flagEntry("Enable AP", "enable_ap_ft8", false));
         entries.add(flagEntry("Enable AP", "enable_ap_jt65", false));

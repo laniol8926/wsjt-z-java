@@ -1082,6 +1082,15 @@ final class StationSettings {
         prefs(context).edit().putBoolean(KEY_QUICK_CALL, value).apply();
     }
 
+    /** Real app's cb_autoCallNext ("Pounce"): auto-calls whatever's already in DX Call the instant it CQs or sends 73, distinct from the general "Auto Call" (cbAutoCall) toggle. Real default: unchecked. */
+    static boolean pounce(Context context) {
+        return prefs(context).getBoolean("pounce", false);
+    }
+
+    static void setPounce(Context context, boolean value) {
+        prefs(context).edit().putBoolean("pounce", value).apply();
+    }
+
     /** Real app default: false (Configuration::disable_TX_on_73_, "disable_TX_on_73" setting). */
     static boolean disableTxOn73(Context context) {
         return prefs(context).getBoolean(KEY_DISABLE_TX_ON_73, false);
