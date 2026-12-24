@@ -3418,6 +3418,44 @@ decoding and New/Worked-B4 highlighting continued uninterrupted throughout
 (decode counter climbing, real Band Activity lines visible); no crashes
 (`logcat` clean of `FATAL`/`AndroidRuntime` for this session's PID).
 
+**Next increment -- the real app's per-mode controls_stack_widget.** Added
+the last structural piece of Phase 1's main-window parity: the real app's
+`WSPR_controls_widget`, a second control page that `mainwindow.cpp`'s
+`WSPR_config()` swaps in for WSPR/FST4W modes instead of the normal
+tabWidget. Confirmed field set against `widgets/mainwindow.ui`: Tx Freq,
+Rx Freq, F Tol, Round Robin (FST4W only), Tx Pct, T/R, Band Hopping +
+Schedule button, Upload spots, Prefer Type 1 messages, No own call
+decodes, Tx Next, Tx Power. All fields persist via new generic
+`StationSettings.wsprInt`/`wsprFlag`/`wsprChoice` helpers, but -- like the
+WSPR/FST4W mode selection itself, which already shows an honest Toast --
+none of it is applied: this port's capture/decode engine has no WSPR or
+FST4W support at all yet (see `ENGINE_BACKED_MODES`), so there's nothing
+real for these controls to drive.
+
+Mode selection itself got a real fix alongside this: previously, picking
+a non-engine-backed mode from the Mode menu bailed out before updating
+`currentMode` at all, so the status bar's mode field and the menu's own
+checkmark never actually moved off whatever engine-backed mode was last
+selected. The real app's own mode switch -- and its controls-panel swap --
+happens regardless of whether the engine can decode that mode; only Tx/Rx
+actually needs real engine support. Fixed so `currentMode` and the status
+bar always update, the controls panel swaps, and the "not wired into the
+pipeline" Toast still fires for honesty, in that order.
+
+**Verified live**: selecting WSPR from the Mode menu swaps the tabWidget
+for the real WSPR controls page (screenshot-confirmed, Tx Freq showing its
+real default 1500); the status bar's mode field updates to WSPR; selecting
+FST4W reveals the Round Robin row (hidden for WSPR), with F Tol/Tx Pct
+correctly showing their real persisted defaults; switching back to FT8
+restores the tabWidget and live FT8 decoding/highlighting resumed
+uninterrupted; no crashes (`logcat` clean of `FATAL`/`AndroidRuntime` for
+this session's PID).
+
+With this, Phase 1 (main window parity against `mainwindow.ui`) is
+structurally complete: real menu bar, Call Info panel, real status bar,
+real bottom button row, all 9 real tabWidget tabs, and the real per-mode
+controls-panel swap. Continuing to Phase 2 (Log QSO dialog) next.
+
 ## Building
 
 ```

@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Real app's WSPR_controls_widget: page_2 of controls_stack_widget, swapped in for WSPR
+     and FST4W modes instead of the normal tabWidget (see mainwindow.cpp's WSPR_config()).
+     Confirmed field set against widgets/mainwindow.ui. Persisted but not yet applied: neither
+     WSPR nor FST4W has real decode/Tx engine backing in this port yet (selecting either mode
+     already shows an honest Toast saying so: see MainActivity#ENGINE_BACKED_MODES, so none
+     of these controls have anything to drive. Shared by both portrait and landscape
+     activity_main layouts via include. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/wsprControlsPage"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:orientation="vertical"
+    android:visibility="gone">
+<ScrollView
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+<LinearLayout
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="8dp">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:textSize="12sp"
+        android:textColor="#808080"
+        android:text="WSPR/FST4W controls -- not yet applied, this port's capture/decode engine doesn't support either mode yet." />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Tx Freq (Hz)" />
+        <EditText android:id="@+id/wsprTxFreq" android:layout_width="80dp" android:layout_height="wrap_content" android:inputType="number" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Rx Freq (Hz)" />
+        <EditText android:id="@+id/wsprRxFreq" android:layout_width="80dp" android:layout_height="wrap_content" android:inputType="number" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="F Tol (Hz)" />
+        <EditText android:id="@+id/wsprFTol" android:layout_width="80dp" android:layout_height="wrap_content" android:inputType="number" />
+    </LinearLayout>
+    <LinearLayout
+        android:id="@+id/wsprRoundRobinRow"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Round Robin (FST4W only)" />
+        <Spinner android:id="@+id/wsprRoundRobin" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="Tx Pct (%)" />
+        <EditText android:id="@+id/wsprTxPercent" android:layout_width="80dp" android:layout_height="wrap_content" android:inputType="number" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="T/R (s)" />
+        <EditText android:id="@+id/wsprTR" android:layout_width="80dp" android:layout_height="wrap_content" android:inputType="number" />
+    </LinearLayout>
+
+    <CheckBox
+        android:id="@+id/cbBandHoppingGroupBox"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="Band Hopping" />
+    <Button
+        android:id="@+id/bandHoppingScheduleButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Schedule..." />
+
+    <CheckBox
+        android:id="@+id/cbUploadWsprSpots"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="Upload spots" />
+    <CheckBox
+        android:id="@+id/cbWsprPreferType1"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Prefer Type 1 messages" />
+    <CheckBox
+        android:id="@+id/cbNoOwnCall"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="No own call decodes" />
+    <CheckBox
+        android:id="@+id/pbTxNext"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Tx Next" />
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Tx Power: " />
+        <Spinner android:id="@+id/wsprTxPower" android:layout_width="wrap_content" android:layout_height="wrap_content" />
+    </LinearLayout>
+</LinearLayout>
+</ScrollView>
+</LinearLayout>

@@ -264,6 +264,7 @@
     </HorizontalScrollView>
 
     <include layout="@layout/qso_tabs" />
+    <include layout="@layout/wspr_controls" />
 
     <include layout="@layout/bottom_button_row" />
     <include layout="@layout/status_bar" />

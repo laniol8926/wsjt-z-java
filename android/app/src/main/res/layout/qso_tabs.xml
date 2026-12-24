@@ -6,8 +6,13 @@
      no per-band prefix-availability table, no per-QSO US-state data source), same "shape
      present, some wired, some not" pattern used throughout this app. Shared by both portrait
      and landscape activity_main layouts via include. -->
-<merge xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto">
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/qsoTabsContainer"
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1"
+    android:orientation="vertical">
 
     <com.google.android.material.tabs.TabLayout
         android:id="@+id/qsoTabs"
@@ -488,4 +493,4 @@
             </LinearLayout>
         </LinearLayout>
     </ScrollView>
-</merge>
+</LinearLayout>

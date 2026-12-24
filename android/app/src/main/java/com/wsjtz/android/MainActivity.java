@@ -123,6 +123,9 @@ public final class MainActivity extends AppCompatActivity {
     private View pwrRow;
     private TabLayout qsoTabs;
     private View qsoControlsScroll;
+    private View qsoTabsContainer;
+    private View wsprControlsPage;
+    private View wsprRoundRobinRow;
     private Button btnLogQso;
     private Button btnDecode;
 
@@ -518,6 +521,8 @@ public final class MainActivity extends AppCompatActivity {
         setUpIgnoreTab();
         setUpAlertsTab();
         setUpOthersTab();
+        setUpWsprControlsTab();
+        updateControlsPageForMode();
         setUpWaterfallFeed();
         setUpBandSpinner();
         setUpRfPowerSlider();
@@ -1724,18 +1729,33 @@ public final class MainActivity extends AppCompatActivity {
 
     private MenuBarController.Entry modeEntry(String mode) {
         return checkable(mode, mode.equals(currentMode), () -> {
+            // Real app's WSPR_config(): switches controls_stack_widget's page for every mode
+            // change, engine-backed or not -- the control panel swap itself is real UI behavior,
+            // independent of whether this port's capture pipeline can actually decode the mode.
+            currentMode = mode;
+            statusMode.setText(currentMode);
+            updateControlsPageForMode();
             if (!ENGINE_BACKED_MODES.contains(mode)) {
                 Toast.makeText(this, "Mode engine for " + mode + " isn't wired into the capture/decode pipeline yet in this port", Toast.LENGTH_LONG).show();
                 return;
             }
-            currentMode = mode;
             engine.setMode(currentMode);
-            statusMode.setText(currentMode);
-            pbBestSP.setVisibility("FT4".equals(currentMode) || "FT2".equals(currentMode) ? View.VISIBLE : View.GONE);
             if (btnMonitor.isChecked()) {
                 statusBarText.setText("Rx -- monitoring " + currentMode);
             }
         });
+    }
+
+    /**
+     * Real app's controls_stack_widget: swaps the tabWidget for WSPR_controls_widget when the
+     * mode is WSPR or FST4W, and back again for every other mode.
+     */
+    private void updateControlsPageForMode() {
+        boolean wspr = "WSPR".equals(currentMode) || "FST4W".equals(currentMode);
+        qsoTabsContainer.setVisibility(wspr ? View.GONE : View.VISIBLE);
+        wsprControlsPage.setVisibility(wspr ? View.VISIBLE : View.GONE);
+        wsprRoundRobinRow.setVisibility("FST4W".equals(currentMode) ? View.VISIBLE : View.GONE);
+        pbBestSP.setVisibility("FT4".equals(currentMode) || "FT2".equals(currentMode) ? View.VISIBLE : View.GONE);
     }
 
     private List<MenuBarController.Entry> buildDecodeMenu() {
@@ -2037,6 +2057,9 @@ public final class MainActivity extends AppCompatActivity {
 
     private void setUpQsoTabs() {
         qsoTabs = findViewById(R.id.qsoTabs);
+        qsoTabsContainer = findViewById(R.id.qsoTabsContainer);
+        wsprControlsPage = findViewById(R.id.wsprControlsPage);
+        wsprRoundRobinRow = findViewById(R.id.wsprRoundRobinRow);
         // Real app's tabWidget, in its real order: Standard/Fox-Hound (real tabs "1"/"2"),
         // Advanced (real tab "3"), Filtering, Prefixes, States, Ignore, Alerts, Others.
         View[] pages = {
@@ -2066,6 +2089,91 @@ public final class MainActivity extends AppCompatActivity {
             @Override
             public void onTabReselected(TabLayout.Tab tab) {}
         });
+    }
+
+    /**
+     * Real app's WSPR_controls_widget (page_2 of controls_stack_widget, shown for WSPR/FST4W
+     * instead of the normal tabWidget). Persisted via {@link StationSettings#wsprInt}/
+     * {@link StationSettings#wsprFlag}/{@link StationSettings#wsprChoice} but not yet applied --
+     * see {@link #ENGINE_BACKED_MODES}, neither mode has real decode/Tx engine backing here yet.
+     */
+    private void setUpWsprControlsTab() {
+        EditText txFreq = findViewById(R.id.wsprTxFreq);
+        txFreq.setText(String.valueOf(StationSettings.wsprInt(this, "tx_freq", 1500)));
+        txFreq.addTextChangedListener(new SimpleTextWatcher(text -> {
+            try {
+                StationSettings.setWsprInt(this, "tx_freq", Integer.parseInt(text));
+            } catch (NumberFormatException ignored) {
+            }
+        }));
+
+        EditText rxFreq = findViewById(R.id.wsprRxFreq);
+        rxFreq.setText(String.valueOf(StationSettings.wsprInt(this, "rx_freq", 1500)));
+        rxFreq.addTextChangedListener(new SimpleTextWatcher(text -> {
+            try {
+                StationSettings.setWsprInt(this, "rx_freq", Integer.parseInt(text));
+            } catch (NumberFormatException ignored) {
+            }
+        }));
+
+        EditText fTol = findViewById(R.id.wsprFTol);
+        fTol.setText(String.valueOf(StationSettings.wsprInt(this, "f_tol", 100)));
+        fTol.addTextChangedListener(new SimpleTextWatcher(text -> {
+            try {
+                StationSettings.setWsprInt(this, "f_tol", Integer.parseInt(text));
+            } catch (NumberFormatException ignored) {
+            }
+        }));
+
+        bindModeSpinner(R.id.wsprRoundRobin, new String[]{"1", "2", "3", "4", "5", "6"},
+                StationSettings.wsprChoice(this, "round_robin", "1"),
+                value -> StationSettings.setWsprChoice(this, "round_robin", value));
+
+        EditText txPercent = findViewById(R.id.wsprTxPercent);
+        txPercent.setText(String.valueOf(StationSettings.wsprInt(this, "tx_percent", 20)));
+        txPercent.addTextChangedListener(new SimpleTextWatcher(text -> {
+            try {
+                StationSettings.setWsprInt(this, "tx_percent", Integer.parseInt(text));
+            } catch (NumberFormatException ignored) {
+            }
+        }));
+
+        EditText tr = findViewById(R.id.wsprTR);
+        tr.setText(String.valueOf(StationSettings.wsprInt(this, "tr", 120)));
+        tr.addTextChangedListener(new SimpleTextWatcher(text -> {
+            try {
+                StationSettings.setWsprInt(this, "tr", Integer.parseInt(text));
+            } catch (NumberFormatException ignored) {
+            }
+        }));
+
+        CheckBox bandHopping = findViewById(R.id.cbBandHoppingGroupBox);
+        bandHopping.setChecked(StationSettings.wsprFlag(this, "band_hopping", false));
+        bandHopping.setOnCheckedChangeListener((b, checked) -> StationSettings.setWsprFlag(this, "band_hopping", checked));
+
+        Button scheduleButton = findViewById(R.id.bandHoppingScheduleButton);
+        scheduleButton.setOnClickListener(v ->
+                Toast.makeText(this, "Band Hopping scheduler isn't implemented in this port", Toast.LENGTH_SHORT).show());
+
+        CheckBox uploadSpots = findViewById(R.id.cbUploadWsprSpots);
+        uploadSpots.setChecked(StationSettings.wsprFlag(this, "upload_spots", false));
+        uploadSpots.setOnCheckedChangeListener((b, checked) -> StationSettings.setWsprFlag(this, "upload_spots", checked));
+
+        CheckBox preferType1 = findViewById(R.id.cbWsprPreferType1);
+        preferType1.setChecked(StationSettings.wsprFlag(this, "prefer_type_1", true));
+        preferType1.setOnCheckedChangeListener((b, checked) -> StationSettings.setWsprFlag(this, "prefer_type_1", checked));
+
+        CheckBox noOwnCall = findViewById(R.id.cbNoOwnCall);
+        noOwnCall.setChecked(StationSettings.wsprFlag(this, "no_own_call", false));
+        noOwnCall.setOnCheckedChangeListener((b, checked) -> StationSettings.setWsprFlag(this, "no_own_call", checked));
+
+        CheckBox txNext = findViewById(R.id.pbTxNext);
+        txNext.setChecked(StationSettings.wsprFlag(this, "tx_next", false));
+        txNext.setOnCheckedChangeListener((b, checked) -> StationSettings.setWsprFlag(this, "tx_next", checked));
+
+        bindModeSpinner(R.id.wsprTxPower, new String[]{"0", "3", "7", "10", "13", "17", "20", "23", "27", "30", "33", "37", "40", "43", "47", "50", "53", "57", "60"},
+                StationSettings.wsprChoice(this, "tx_power_dbm", "37"),
+                value -> StationSettings.setWsprChoice(this, "tx_power_dbm", value));
     }
 
     /** Main screen's Filtering tab -- New/New-on-band, Continents, LOTW Only checkboxes; see {@link #isFiltered}. */

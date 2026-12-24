@@ -405,6 +405,26 @@ final class StationSettings {
         setFlag(context, "menu_" + key, value);
     }
 
+    /** Same shape as {@link #menuFlag}/{@link #menuChoice}, for the WSPR_controls_widget page (WSPR/FST4W modes) -- persisted but not yet applied, since neither mode has real decode/Tx engine backing in this port yet (see MainActivity#ENGINE_BACKED_MODES). */
+    static boolean wsprFlag(Context context, String key, boolean defaultValue) {
+        return flag(context, "wspr_" + key, defaultValue);
+    }
+    static void setWsprFlag(Context context, String key, boolean value) {
+        setFlag(context, "wspr_" + key, value);
+    }
+    static int wsprInt(Context context, String key, int defaultValue) {
+        return prefs(context).getInt("wspr_" + key, defaultValue);
+    }
+    static void setWsprInt(Context context, String key, int value) {
+        prefs(context).edit().putInt("wspr_" + key, value).apply();
+    }
+    static String wsprChoice(Context context, String key, String defaultValue) {
+        return prefs(context).getString("wspr_" + key, defaultValue);
+    }
+    static void setWsprChoice(Context context, String key, String value) {
+        prefs(context).edit().putString("wspr_" + key, value).apply();
+    }
+
     /** Same shape as {@link #menuFlag}, for the Alerts tab's 12 New/New-on-band "_alert" checkboxes (groupBox_4/groupBox_5) -- a separate set from the Filtering tab's own same-named criteria, since Alerts flags a match instead of hiding it. */
     static boolean alertFlag(Context context, String key, boolean defaultValue) {
         return flag(context, "alert_" + key, defaultValue);
