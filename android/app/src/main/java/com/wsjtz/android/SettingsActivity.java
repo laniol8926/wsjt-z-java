@@ -936,13 +936,23 @@ public final class SettingsActivity extends AppCompatActivity {
         addDisabledRow(page, "Waterfall spectra: Low sidelobes / Most sensitive");
 
         addHeader(page, "Special operating activity");
-        addNote(page, "Fox/Hound and contest modes all need QSO automation, which doesn't exist in this port yet.");
-        addDisabledCheckbox(page, "Special operating activity");
-        for (String label : new String[] {
-            "Fox", "Hound", "SuperFox mode", "OTP", "Show OTP messages", "NA VHF",
-            "EU VHF Contest", "WW Digi Contest", "ARRL Digi Contest", "Q65 Pileup",
-            "ARRL Field Day", "FT Roundup", "CQ with individual contest name"
-        }) {
+        addNote(page, "NA VHF/EU VHF/ARRL Field Day/FT Roundup/WW Digi/ARRL Digi/Q65 Pileup are real: Log QSO now requires and records the exchange for these, logged to a separate Cabrillo contest log (View > Contest log). Fox/Hound are selectable here (matching the real radio group) but have no engine behind them yet -- that's Phase 7.");
+        List<String> specialOpLabels = new ArrayList<>();
+        for (SpecialOperatingActivity op : SpecialOperatingActivity.values()) {
+            specialOpLabels.add(op.label);
+        }
+        addSpinnerRow(page, "Special operating activity", specialOpLabels, StationSettings.specialOp(this),
+                index -> StationSettings.setSpecialOp(this, index));
+        addEditText(page, "ARRL Field Day exchange", StationSettings.fieldDayExchange(this),
+                text -> StationSettings.setFieldDayExchange(this, text));
+        addEditText(page, "FT Roundup exchange", StationSettings.rttyExchange(this),
+                text -> StationSettings.setRttyExchange(this, text));
+        addCheckbox(page, "CQ with individual contest name", StationSettings.cqWithContestName(this),
+                checked -> StationSettings.setCqWithContestName(this, checked));
+        addEditText(page, "Contest name (max 4 chars)", StationSettings.contestName(this),
+                text -> StationSettings.setContestName(this, text.length() > 4 ? text.substring(0, 4) : text));
+        addNote(page, "\"CQ with individual contest name\"/contest name don't change any CQ message text yet -- this port's Tx message generator has no contest-exchange awareness at all (Phase 7/Fox-Hound territory).");
+        for (String label : new String[] {"SuperFox mode", "Show OTP messages"}) {
             addDisabledCheckbox(page, label);
         }
 

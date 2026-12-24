@@ -318,7 +318,7 @@ public final class MainActivity extends AppCompatActivity {
         statusQsoCount = findViewById(R.id.statusQsoCount);
         statusAz = findViewById(R.id.statusAz);
         statusConfig = findViewById(R.id.statusConfig);
-        statusMode.setText(currentMode);
+        updateStatusModeText();
         decodeCount = 0;
         statusNDecodes.setText("0");
         String configName = MultiSettings.currentName(this);
@@ -897,6 +897,13 @@ public final class MainActivity extends AppCompatActivity {
         // otherwise the app can sit on one band while the rig, having never been told, sits on
         // whatever it physically was on before (the bug this retune call exists to close).
         retuneRigForBand(currentBand);
+        updateStatusModeText(); // picks up a Special operating activity change made in Settings > Advanced
+    }
+
+    /** Real app's ui->labDXped: shows the active contest's name next to the mode once Settings > Advanced's Special operating activity is set to a Cabrillo contest type. */
+    private void updateStatusModeText() {
+        SpecialOperatingActivity specialOp = SpecialOperatingActivity.fromOrdinal(StationSettings.specialOp(this));
+        statusMode.setText(specialOp.isCabrilloContest() ? currentMode + " (" + specialOp.label + ")" : currentMode);
     }
 
     private void refreshWorkedIndex() {
@@ -977,6 +984,18 @@ public final class MainActivity extends AppCompatActivity {
         nameInput.setText("");
         operatorInput.setText(StationSettings.opCall(this));
 
+        // Real app (mainwindow.cpp's on_logQSOButton_clicked): NA_VHF/WW_DIGI/ARRL_DIGI/Q65_PILEUP
+        // all auto-fill the sent exchange with our own 4-character grid before the dialog opens --
+        // the other contest types' auto-fill comes from parsing the decoded message's own exchange
+        // text, which this port's decode engine has no contest-exchange awareness to do.
+        SpecialOperatingActivity specialOp = SpecialOperatingActivity.fromOrdinal(StationSettings.specialOp(this));
+        if (exchSentInput.getText().length() == 0
+                && (specialOp == SpecialOperatingActivity.NA_VHF || specialOp == SpecialOperatingActivity.WW_DIGI
+                || specialOp == SpecialOperatingActivity.ARRL_DIGI || specialOp == SpecialOperatingActivity.Q65_PILEUP)) {
+            String myGrid = StationSettings.myGrid(this);
+            exchSentInput.setText(myGrid.length() >= 4 ? myGrid.substring(0, 4) : myGrid);
+        }
+
         retainTxPower.setChecked(StationSettings.logQsoRetainTxPower(this));
         txPowerInput.setText(retainTxPower.isChecked() ? StationSettings.logQsoTxPower(this) : "");
 
@@ -1020,10 +1039,17 @@ public final class MainActivity extends AppCompatActivity {
         startButton.setOnClickListener(v -> pickDateTime(startCal, () -> startButton.setText(displayFormat.format(startCal.getTime()))));
         endButton.setOnClickListener(v -> pickDateTime(endCal, () -> endButton.setText(displayFormat.format(endCal.getTime()))));
 
-        new AlertDialog.Builder(this)
+        AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Log QSO (" + currentMode + ")")
                 .setView(view)
-                .setPositiveButton("OK", (dialog, which) -> {
+                .setPositiveButton("OK", null)
+                .setNegativeButton("Cancel", null)
+                .create();
+        // Real app (logqso.cpp's accept()): a failed validation calls show() to re-display the
+        // still-open dialog rather than closing it -- AlertDialog's own default positive-button
+        // behavior always dismisses regardless of what the handler does, so the button's click
+        // listener is overridden here (after show()) to only dismiss on an actual success path.
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
                     String call = sanitizeForLog(callInput.getText().toString().trim().toUpperCase(Locale.US));
                     if (call.isEmpty()) {
                         Toast.makeText(this, "Call is required", Toast.LENGTH_SHORT).show();
@@ -1043,6 +1069,48 @@ public final class MainActivity extends AppCompatActivity {
                     int propIndex = propModeSpinner.getSelectedItemPosition();
                     String propMode = propIndex >= 0 ? PROP_MODES[propIndex][0] : "";
 
+                    // Real app (mainwindow.cpp's on_logQSOButton_clicked): NA_VHF/WW_DIGI use the
+                    // received exchange itself as the logged grid, overriding whatever grid was decoded.
+                    if ((specialOp == SpecialOperatingActivity.NA_VHF || specialOp == SpecialOperatingActivity.WW_DIGI)
+                            && !exchRcvd.isEmpty()) {
+                        grid = exchRcvd;
+                    }
+                    // Real app: RTTY (FT Roundup) derives the logged signal report from the first
+                    // word of the exchange whenever the current report doesn't already match it.
+                    if (specialOp == SpecialOperatingActivity.RTTY && !exchSent.isEmpty() && !exchRcvd.isEmpty()) {
+                        String sentFirstWord = exchSent.split("\\s+")[0];
+                        String rcvdFirstWord = exchRcvd.split("\\s+")[0];
+                        if (rstSent.isEmpty() || !exchSent.contains(rstSent + " ")) {
+                            rstSent = sentFirstWord;
+                        }
+                        if (rstRcvd.isEmpty() || !exchRcvd.contains(rstRcvd + " ")) {
+                            rstRcvd = rcvdFirstWord;
+                        }
+                    }
+
+                    // Real app (logqso.cpp's accept()): every contest type except NONE/FOX/HOUND
+                    // requires a non-empty exchange and gets logged to the separate Cabrillo contest
+                    // log; failing either check aborts the whole QSO (nothing is logged to ADIF
+                    // either), matching the real dialog exactly.
+                    if (specialOp.isCabrilloContest()) {
+                        if (exchSent.isEmpty() || exchRcvd.isEmpty()) {
+                            Toast.makeText(this, "Check exchange sent and received", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        boolean added;
+                        try {
+                            added = CabrilloLog.addQso(this, currentBand == null ? 0L : currentBand.dialHzFor(currentMode),
+                                    mode, endCal.getTimeInMillis() / 1000L, call, exchSent, exchRcvd, band);
+                        } catch (RuntimeException e) {
+                            Toast.makeText(this, "Failed to record QSO: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        if (!added) {
+                            Toast.makeText(this, "Check all fields", Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                    }
+
                     StationSettings.setLogQsoRetainTxPower(this, retainTxPower.isChecked());
                     StationSettings.setLogQsoTxPower(this, txPower);
                     StationSettings.setLogQsoRetainComments(this, retainComments.isChecked());
@@ -1057,9 +1125,9 @@ public final class MainActivity extends AppCompatActivity {
                     refreshWorkedIndex();
                     renderBandActivity();
                     Toast.makeText(this, "Logged " + call, Toast.LENGTH_SHORT).show();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+                    dialog.dismiss();
+        }));
+        dialog.show();
     }
 
     /** Real app's LogQSO::accept(): strips control characters so a decoded/pasted newline can't inject a spurious ADIF record. */
@@ -1741,8 +1809,8 @@ public final class MainActivity extends AppCompatActivity {
                 disabled("Erase ALL.TXT"),
                 action("Erase wsjtx_log.adi", this::confirmEraseLog),
                 disabled("Erase WSPR hashtable"),
-                disabled("Reset Cabrillo log..."),
-                disabled("Export Cabrillo log..."),
+                action("Reset Cabrillo log...", this::confirmResetCabrilloLog),
+                action("Export Cabrillo log...", () -> startActivity(new Intent(this, CabrilloExportActivity.class))),
                 action("Open log directory", () ->
                         Toast.makeText(this, AdifLog.currentLocationLabel(this), Toast.LENGTH_LONG).show()),
                 separator(),
@@ -1766,6 +1834,21 @@ public final class MainActivity extends AppCompatActivity {
                     }
                 })
                 .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Real app's on_reset_cabrillo_log_action_triggered: erases the contest log only -- QSOs stay in the ADIF log, just aren't available for Cabrillo export any more. */
+    private void confirmResetCabrilloLog() {
+        new AlertDialog.Builder(this)
+                .setTitle("Confirm Reset")
+                .setMessage("Are you sure you want to erase your contest log? Doing this will remove all QSO records for "
+                        + "the current contest. They will be kept in the ADIF log file but will not be available for "
+                        + "export in your Cabrillo log.")
+                .setPositiveButton("Yes", (dialog, which) -> {
+                    CabrilloLog.reset(this);
+                    Toast.makeText(this, "Contest log reset", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("No", null)
                 .show();
     }
 
@@ -1798,7 +1881,7 @@ public final class MainActivity extends AppCompatActivity {
                 }),
                 disabled("Echo Graph"),
                 disabled("Fast Graph"),
-                disabled("Contest log"),
+                action("Contest log", () -> CabrilloLogActivity.launch(this)),
                 disabled("Fox log"),
                 action("Color highlighting scheme...", () -> {
                     Intent intent = new Intent(this, SettingsActivity.class);
@@ -1869,7 +1952,7 @@ public final class MainActivity extends AppCompatActivity {
             // change, engine-backed or not -- the control panel swap itself is real UI behavior,
             // independent of whether this port's capture pipeline can actually decode the mode.
             currentMode = mode;
-            statusMode.setText(currentMode);
+            updateStatusModeText();
             updateControlsPageForMode();
             if (!ENGINE_BACKED_MODES.contains(mode)) {
                 Toast.makeText(this, "Mode engine for " + mode + " isn't wired into the capture/decode pipeline yet in this port", Toast.LENGTH_LONG).show();

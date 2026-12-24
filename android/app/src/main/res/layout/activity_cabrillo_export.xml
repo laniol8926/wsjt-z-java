@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Real app's ExportCabrillo dialog: header fields for a Cabrillo submission, written above
+     CabrilloLog::export_qsos' own QSO: lines. Built as a scrollable form here, same pattern as
+     dialog_log_qso.xml, rather than the real dialog's fixed-size grid. -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="12dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Export Cabrillo Log"
+            android:textStyle="bold"
+            android:textSize="18sp"
+            android:paddingBottom="8dp" />
+
+        <EditText android:id="@+id/cabrilloExportLocation" android:hint="Location" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <EditText android:id="@+id/cabrilloExportContest" android:hint="Contest" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <EditText android:id="@+id/cabrilloExportCallsign" android:hint="Callsign" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <EditText android:id="@+id/cabrilloExportCategoryOperator" android:hint="Category-Operator" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <EditText android:id="@+id/cabrilloExportCategoryTransmitter" android:hint="Category-Transmitter" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <EditText android:id="@+id/cabrilloExportCategoryPower" android:hint="Category-Power" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <EditText android:id="@+id/cabrilloExportCategoryAssisted" android:hint="Category-Assisted" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <EditText android:id="@+id/cabrilloExportCategoryBand" android:hint="Category-Band" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <EditText android:id="@+id/cabrilloExportClaimedScore" android:hint="Claimed-Score" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <EditText android:id="@+id/cabrilloExportOperators" android:hint="Operators" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <EditText android:id="@+id/cabrilloExportClub" android:hint="Club" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <EditText android:id="@+id/cabrilloExportName" android:hint="Name" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <EditText android:id="@+id/cabrilloExportAddress1" android:hint="Address1" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <EditText android:id="@+id/cabrilloExportAddress2" android:hint="Address2" android:layout_width="match_parent" android:layout_height="wrap_content" />
+
+        <TextView
+            android:id="@+id/cabrilloExportQsoCount"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="8dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:paddingTop="12dp">
+            <Button
+                android:id="@+id/btnCabrilloExportCancel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Cancel" />
+            <Button
+                android:id="@+id/btnCabrilloExportSave"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Save..." />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

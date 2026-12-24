@@ -1398,6 +1398,59 @@ final class StationSettings {
         prefs(context).edit().putString("custom_alerts", joinLines(calls)).apply();
     }
 
+    /**
+     * Configuration.ui's gbSpecialOpActivity radio group, same ids as the real app's
+     * Configuration::SpecialOperatingActivity enum (NONE, NA_VHF, EU_VHF, FIELD_DAY, RTTY,
+     * WW_DIGI, FOX, HOUND, ARRL_DIGI, Q65_PILEUP). FOX/HOUND are selectable here (matching the
+     * real radio group) but have no engine behind them yet -- that's Phase 7, not this phase.
+     */
+    static int specialOp(Context context) { return prefs(context).getInt("special_op", 0); }
+    static void setSpecialOp(Context context, int value) { prefs(context).edit().putInt("special_op", value).apply(); }
+
+    /** Real app default "6A SNJ" (Configuration.ui's Field_Day_Exchange). */
+    static String fieldDayExchange(Context context) { return prefs(context).getString("field_day_exchange", "6A SNJ"); }
+    static void setFieldDayExchange(Context context, String value) { prefs(context).edit().putString("field_day_exchange", value).apply(); }
+
+    /** Real app default "NJ" (Configuration.ui's RTTY_Exchange, used for the FT Roundup contest despite the name). */
+    static String rttyExchange(Context context) { return prefs(context).getString("rtty_exchange", "NJ"); }
+    static void setRttyExchange(Context context, String value) { prefs(context).edit().putString("rtty_exchange", value).apply(); }
+
+    /** Real app's Contest_Name (max 4 chars) + cbContestName ("CQ with individual contest name") -- persisted, but this port's Tx message generator has no contest-exchange awareness yet, so this doesn't change any CQ message text. */
+    static String contestName(Context context) { return prefs(context).getString("contest_name", ""); }
+    static void setContestName(Context context, String value) { prefs(context).edit().putString("contest_name", value).apply(); }
+    static boolean cqWithContestName(Context context) { return flag(context, "cq_with_contest_name", false); }
+    static void setCqWithContestName(Context context, boolean value) { setFlag(context, "cq_with_contest_name", value); }
+
+    /** ExportCabrillo.ui's header fields, persisted the same way the real app's QSettings does -- so reopening Export Cabrillo later remembers the previous contest's details. */
+    static String cabrilloLocation(Context context) { return prefs(context).getString("cabrillo_location", ""); }
+    static void setCabrilloLocation(Context context, String v) { prefs(context).edit().putString("cabrillo_location", v).apply(); }
+    static String cabrilloContest(Context context) { return prefs(context).getString("cabrillo_contest", ""); }
+    static void setCabrilloContest(Context context, String v) { prefs(context).edit().putString("cabrillo_contest", v).apply(); }
+    static String cabrilloCallsign(Context context) { return prefs(context).getString("cabrillo_callsign", ""); }
+    static void setCabrilloCallsign(Context context, String v) { prefs(context).edit().putString("cabrillo_callsign", v).apply(); }
+    static String cabrilloCategoryOperator(Context context) { return prefs(context).getString("cabrillo_category_operator", ""); }
+    static void setCabrilloCategoryOperator(Context context, String v) { prefs(context).edit().putString("cabrillo_category_operator", v).apply(); }
+    static String cabrilloCategoryTransmitter(Context context) { return prefs(context).getString("cabrillo_category_transmitter", ""); }
+    static void setCabrilloCategoryTransmitter(Context context, String v) { prefs(context).edit().putString("cabrillo_category_transmitter", v).apply(); }
+    static String cabrilloCategoryPower(Context context) { return prefs(context).getString("cabrillo_category_power", ""); }
+    static void setCabrilloCategoryPower(Context context, String v) { prefs(context).edit().putString("cabrillo_category_power", v).apply(); }
+    static String cabrilloCategoryAssisted(Context context) { return prefs(context).getString("cabrillo_category_assisted", ""); }
+    static void setCabrilloCategoryAssisted(Context context, String v) { prefs(context).edit().putString("cabrillo_category_assisted", v).apply(); }
+    static String cabrilloCategoryBand(Context context) { return prefs(context).getString("cabrillo_category_band", ""); }
+    static void setCabrilloCategoryBand(Context context, String v) { prefs(context).edit().putString("cabrillo_category_band", v).apply(); }
+    static String cabrilloClaimedScore(Context context) { return prefs(context).getString("cabrillo_claimed_score", ""); }
+    static void setCabrilloClaimedScore(Context context, String v) { prefs(context).edit().putString("cabrillo_claimed_score", v).apply(); }
+    static String cabrilloOperators(Context context) { return prefs(context).getString("cabrillo_operators", ""); }
+    static void setCabrilloOperators(Context context, String v) { prefs(context).edit().putString("cabrillo_operators", v).apply(); }
+    static String cabrilloClub(Context context) { return prefs(context).getString("cabrillo_club", ""); }
+    static void setCabrilloClub(Context context, String v) { prefs(context).edit().putString("cabrillo_club", v).apply(); }
+    static String cabrilloName(Context context) { return prefs(context).getString("cabrillo_name", ""); }
+    static void setCabrilloName(Context context, String v) { prefs(context).edit().putString("cabrillo_name", v).apply(); }
+    static String cabrilloAddress1(Context context) { return prefs(context).getString("cabrillo_address1", ""); }
+    static void setCabrilloAddress1(Context context, String v) { prefs(context).edit().putString("cabrillo_address1", v).apply(); }
+    static String cabrilloAddress2(Context context) { return prefs(context).getString("cabrillo_address2", ""); }
+    static void setCabrilloAddress2(Context context, String v) { prefs(context).edit().putString("cabrillo_address2", v).apply(); }
+
     private static List<String> splitLines(String stored) {
         List<String> lines = new ArrayList<>();
         if (stored.isEmpty()) {

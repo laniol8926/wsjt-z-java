@@ -3637,6 +3637,94 @@ Activity decode line -- system clipboard popup appeared alongside this
 port's own "Copied to clipboard" toast, confirming the copy fired; no
 crashes throughout.
 
+### Phase 6 -- Cabrillo contest logging
+
+Read `models/CabrilloLog.cpp/.hpp`, `widgets/ExportCabrillo.cpp/.ui`,
+`widgets/CabrilloLogWindow.cpp/.ui`, and `widgets/logqso.cpp`'s real
+`accept()` (the actual call site of `add_QSO` -- not `mainwindow.cpp`'s
+`acceptQSO` as it first looked) to port the real contest-logging
+pipeline rather than inventing one.
+
+- **`SpecialOperatingActivity`**: the real `Configuration::
+  SpecialOperatingActivity` enum (`NONE, NA_VHF, EU_VHF, FIELD_DAY,
+  RTTY, WW_DIGI, FOX, HOUND, ARRL_DIGI, Q65_PILEUP`), same order, same
+  names, selectable from a real Settings > Advanced spinner matching
+  `gbSpecialOpActivity`'s real radio-button group. Fox/Hound are
+  selectable here (matching the real group) but have no engine behind
+  them -- that's Phase 7.
+- **`CabrilloLog`**: a private-storage CSV-backed model (not the public
+  Downloads-folder ADIF log -- matching the real app's own
+  private-SQLite-vs-public-ADIF split), porting the real model's
+  `add_QSO`/`n_qso`/`reset`/`export_qsos` (`dupe()` is genuinely dead
+  code in the real app too -- defined but never called anywhere --
+  deliberately not ported).
+- **Log QSO's real validation/auto-fill gate**, ported verbatim from
+  `logqso.cpp`'s `accept()` and `mainwindow.cpp`'s
+  `on_logQSOButton_clicked`: every contest type except NONE/FOX/HOUND
+  requires a non-empty Exchange Sent/Rcvd, logged to the separate
+  Cabrillo log, aborting the whole QSO (nothing logged to ADIF either)
+  on failure; NA_VHF/WW_DIGI/ARRL_DIGI/Q65_PILEUP auto-fill Exchange
+  Sent with the station's own 4-character grid; NA_VHF/WW_DIGI
+  additionally override the logged grid with the received exchange;
+  RTTY derives the logged signal reports from the exchange's first
+  word. EU_VHF/FIELD_DAY/RTTY's own real auto-fill comes from parsing
+  the decoded message's contest-specific exchange text, which this
+  port's engine has no awareness of at all -- left as a documented gap
+  (Phase 7/8 territory), not silently dropped.
+- **A real bug found and fixed while testing this gate live**: the Log
+  QSO `AlertDialog`'s positive button always auto-dismisses once its
+  `OnClickListener` returns, regardless of what the handler does
+  internally -- so a validation failure's `Toast + return` still closed
+  the dialog and discarded everything the user had typed, rather than
+  re-showing it for correction the way the real `logqso.cpp` does
+  (`show()` again on failure). Fixed by overriding the button's click
+  listener via `setOnShowListener` instead of `setPositiveButton`'s own
+  callback, so only an actual success path calls `dismiss()`. Confirmed
+  live: submitting with Exchange Rcvd empty now keeps the dialog open
+  with every field intact and shows "Check exchange sent and received";
+  filling it in and resubmitting logs successfully.
+- **`CabrilloLogActivity`**: a read-only contest-log viewer matching
+  `CabrilloLogWindow.ui`'s column set (Band moved to the first column,
+  same as the real window) plus a QSO-count line, reached from View >
+  Contest log (previously disabled).
+- **`CabrilloExportActivity`**: the real `ExportCabrillo` dialog's 13
+  header fields (Location/Contest/Callsign/Category-Operator/
+  -Transmitter/-Power/-Assisted/-Band/Claimed-Score/Operators/Club/
+  Name/Address1/Address2), writing the real `START-OF-LOG:3.0` /
+  `KEY: value` / `QSO: ...` / `END-OF-LOG:` format verbatim (including
+  the real app's exact field widths/padding and its band-name-to-
+  Cabrillo-code table), reached from File > Export Cabrillo log...
+  (previously disabled) via `ActivityResultContracts.CreateDocument`.
+- **A second real bug found and fixed while testing the export**: using
+  MIME type `"text/plain"` for `CreateDocument` makes the system picker
+  force its own canonical extension onto the suggested filename --
+  saving "wsjtz_log.cbr" actually wrote "wsjtz_log.cbr.txt" to Downloads.
+  Fixed by switching to `"application/octet-stream"` (no canonical
+  extension of its own); confirmed live the saved file is now exactly
+  "wsjtz_log.cbr".
+- **File > Reset Cabrillo log...**: the real confirmation dialog's exact
+  wording, erasing only the Cabrillo log (QSOs stay in the ADIF log).
+- **Status bar contest suffix**: the real app's `labDXped` (e.g. "NA
+  VHF", "EU VHF Contest") is ported as a suffix on this port's existing
+  mode status text (e.g. "FT8 (NA VHF)") rather than a new dedicated
+  widget, to avoid touching the main layout files for this increment.
+
+**Verified live end-to-end** against real decode traffic: selected "NA
+VHF" in Settings > Advanced, confirmed the status bar showed "FT8 (NA
+VHF)"; opened Log QSO against a real decoded call, confirmed Exchange
+Sent auto-filled with the station's grid; submitted with Exchange Rcvd
+empty and confirmed the dialog stayed open with the warning (the
+dialog-dismiss bug fix); filled in Exchange Rcvd and confirmed
+"Logged <call>" plus a correct new row in View > Contest log (1 QSO,
+right band/freq/mode/date/call); exported via File > Export Cabrillo
+log..., confirmed the real `CreateDocument` save picker, pulled the
+saved file and confirmed its header and `QSO:` line match the real
+Cabrillo format exactly (the extension-suffix bug fix); reset the
+contest log via File > Reset Cabrillo log... and confirmed Contest log
+then showed 0 QSOs; switched Special operating activity back to None
+and confirmed the status bar reverted to plain "FT8". No crashes
+throughout.
+
 ## Building
 
 ```
