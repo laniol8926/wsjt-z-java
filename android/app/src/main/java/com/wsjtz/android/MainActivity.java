@@ -1408,6 +1408,7 @@ public final class MainActivity extends AppCompatActivity {
         int lotwAgeDays = StationSettings.lotwAgeConstraintDays(this);
         String modeToCheck = StationSettings.highlightByMode(this) ? currentMode : "";
         boolean onlyGridFieldsSought = StationSettings.onlyGridFieldsSought(this);
+        boolean removeExtraChars = StationSettings.removeExtraChars(this);
 
         SpannableStringBuilder sb = new SpannableStringBuilder();
         String lastHhmmss = null;
@@ -1419,7 +1420,10 @@ public final class MainActivity extends AppCompatActivity {
                 sb.append('\n');
             }
             int lineStart = sb.length();
-            sb.append(d.formatLine());
+            // Real app (displaytext.cpp): removeExtra() strips kReRemoveExtra ("a1".."a9",
+            // optionally preceded by "? ") from the displayed message only -- callsign/grid
+            // extraction below still runs against the original d.message.
+            sb.append(removeExtraChars ? d.formatLine(stripExtraChars(d.message)) : d.formatLine());
             String call = extractCallsign(d.message, myCall);
             String grid = extractGrid(d.message);
             // Real app (mainwindow.cpp): distance/bearing to the decoded station is
@@ -1572,6 +1576,14 @@ public final class MainActivity extends AppCompatActivity {
             }
         }
         return null;
+    }
+
+    private static final java.util.regex.Pattern REMOVE_EXTRA_CHARS =
+            java.util.regex.Pattern.compile("\\? a[1-9]|a[1-9]");
+
+    /** Verbatim real-app pattern (displaytext.cpp's kReRemoveExtra): strips AP-decode "a1".."a9" tokens. */
+    private static String stripExtraChars(String message) {
+        return REMOVE_EXTRA_CHARS.matcher(message).replaceAll("").trim();
     }
 
     /**
@@ -2033,21 +2045,48 @@ public final class MainActivity extends AppCompatActivity {
                 .show();
     }
 
-    /** Tapping a Band Activity line tracks that frequency into Rx Frequency -- real WSJT-X behavior (there, a double-click). */
+    /**
+     * Tapping a Band Activity line tracks that frequency into Rx Frequency -- real WSJT-X
+     * behavior (there, a double-click). Long-press is this port's touch equivalent of the real
+     * app's "Band Activity click to clipboard" (cb_copyOnClickBA) -- a plain click/tap is already
+     * taken by tap-to-track above, so this port uses long-press instead.
+     */
     private void setUpBandActivityTapToTrack() {
         GestureDetector detector = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override
             public boolean onSingleTapUp(MotionEvent e) {
+                CharSequence tapped = tappedLine(e);
+                if (tapped == null) {
+                    return false;
+                }
+                trackFrequencyOf(tapped.toString());
+                return true;
+            }
+
+            @Override
+            public void onLongPress(MotionEvent e) {
+                if (!StationSettings.copyOnClickBandActivity(MainActivity.this)) {
+                    return;
+                }
+                CharSequence tapped = tappedLine(e);
+                if (tapped == null) {
+                    return;
+                }
+                android.content.ClipboardManager clipboard =
+                        (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Band Activity", tapped.toString().trim()));
+                Toast.makeText(MainActivity.this, "Copied to clipboard", Toast.LENGTH_SHORT).show();
+            }
+
+            private CharSequence tappedLine(MotionEvent e) {
                 Layout layout = bandActivityText.getLayout();
                 if (layout == null) {
-                    return false;
+                    return null;
                 }
                 int line = layout.getLineForVertical((int) e.getY());
                 int start = layout.getLineStart(line);
                 int end = layout.getLineEnd(line);
-                CharSequence tapped = bandActivityText.getText().subSequence(start, end);
-                trackFrequencyOf(tapped.toString());
-                return true;
+                return bandActivityText.getText().subSequence(start, end);
             }
         });
         bandActivityText.setOnTouchListener((v, event) -> detector.onTouchEvent(event));

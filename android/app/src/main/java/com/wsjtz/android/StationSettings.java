@@ -1067,6 +1067,14 @@ final class StationSettings {
         prefs(context).edit().putBoolean(KEY_HIGHLIGHT_DX, value).apply();
     }
 
+    /** Real app default: false (Configuration::removeExtra_, "removeExtra" setting) -- strips the real app's kReRemoveExtra pattern ("a1".."a9", optionally preceded by "? ") from each decode's displayed message. */
+    static boolean removeExtraChars(Context context) { return flag(context, "remove_extra_chars", false); }
+    static void setRemoveExtraChars(Context context, boolean value) { setFlag(context, "remove_extra_chars", value); }
+
+    /** Real app's cb_copyOnClickBA ("Band Activity click to clipboard"), default false -- this port's "click" is a long-press, since a plain tap is already tap-to-track. */
+    static boolean copyOnClickBandActivity(Context context) { return flag(context, "copy_on_click_band_activity", false); }
+    static void setCopyOnClickBandActivity(Context context, boolean value) { setFlag(context, "copy_on_click_band_activity", value); }
+
     /** Real app default: false (Configuration::monitor_last_used_, "MonitorLastUsed" setting). */
     static boolean monitorLastUsed(Context context) {
         return prefs(context).getBoolean(KEY_MONITOR_LAST_USED, false);

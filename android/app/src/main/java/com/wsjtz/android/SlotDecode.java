@@ -20,7 +20,12 @@ final class SlotDecode {
 
     /** Same column layout established in Phase 17/18's BandActivityPanel. */
     String formatLine() {
+        return formatLine(message);
+    }
+
+    /** Same as {@link #formatLine()} but with the message column replaced -- used for the "Remove extra characters from decodes" setting, which must display a cleaned-up message while leaving callsign/grid extraction running on the original. */
+    String formatLine(String displayMessage) {
         String dt = dtSeconds == null ? "    " : String.format("%4.1f", dtSeconds);
-        return String.format("%6s %4.0f %5s %5.0f ~  %s", hhmmss, snrDb, dt, freqHz, message);
+        return String.format("%6s %4.0f %5s %5.0f ~  %s", hhmmss, snrDb, dt, freqHz, displayMessage);
     }
 }

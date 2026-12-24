@@ -3586,6 +3586,57 @@ non-default Spec % of 30) still present and functioning; no crashes.
 No code changes were needed for this phase. Continuing to Phase 5
 (Settings tabs tightening) next.
 
+### Phase 5 -- Settings tabs tightening
+
+Checked the Settings dialog's own tab order and every real checkbox
+against `Configuration.ui`. Tab order already matches exactly (General/
+Radio/Audio/Tx Macros/Reporting/Frequencies/Colors/Advanced/WSJT-Z).
+
+Auditing the WSJT-Z tab's "RX Windows" section (previously a block of
+10 uniformly-disabled placeholders) found it was stale: three of its
+entries -- "Show distance when locator is available", "Show bearing
+when locator is available", "Highlight current DX" -- are real checkboxes
+already implemented and wired on the General tab (`cb_showDistance`/
+`cb_showBearing`/`cb_highlightDX`), just duplicated here as disabled
+placeholders with the same label, which incorrectly implied they were
+missing. Two more -- "Clear RX windows when band changed" and "Display
+colours/dxcc for all messages" (`cb_clearRx`/`cb_colourAll`) -- turned
+out to already be unconditionally true in this port (Band Activity
+always clears on band change; the DXCC/distance/bearing columns always
+apply to every line, not just CQ-type ones), i.e. stronger than the
+real app's own opt-in checkboxes, not a gap. Fixed the duplicates and
+documented the "always on" ones with a note instead of a disabled
+checkbox.
+
+That left three genuinely real gaps, two of which were cheap enough to
+build now rather than defer:
+
+- **Remove extra characters from decodes** (`cb_removeExtra`): ported
+  the real app's own `kReRemoveExtra` regex (`\? a[1-9]|a[1-9]`, which
+  strips AP-decode "a1".."a9" tokens) verbatim, applied to each decode's
+  *displayed* message only -- callsign/grid extraction still runs
+  against the original message, same ordering as the real
+  `displaytext.cpp`.
+- **Band Activity click to clipboard** (`cb_copyOnClickBA`): a plain
+  tap is already taken by this port's tap-to-track (the real app's own
+  double-click equivalent), so this port uses a long-press instead,
+  copying the tapped line to the clipboard via `ClipboardManager`.
+
+Left genuinely disabled, with accurate reasons rather than silence:
+"Display dxcc in raw view" (this port has no raw/undecoded view to
+display it in), "Show state for US callsigns" (needs a callsign-
+prefix-to-state database, a real subsystem of its own), and "Freeze
+Band Activity on mouse hover" (no touchscreen equivalent -- there's no
+hover state to freeze on).
+
+**Verified live**: rebuilt and reinstalled; General tab's "Show
+distance when locator is available" confirmed still real and checked;
+WSJT-Z tab's RX Windows section now shows the corrected set with the
+two new real checkboxes; checked both, then long-pressed a live Band
+Activity decode line -- system clipboard popup appeared alongside this
+port's own "Copied to clipboard" toast, confirming the copy fired; no
+crashes throughout.
+
 ## Building
 
 ```

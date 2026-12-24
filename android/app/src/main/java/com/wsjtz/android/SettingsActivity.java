@@ -961,16 +961,17 @@ public final class SettingsActivity extends AppCompatActivity {
         addDisabledRow(page, "Password");
 
         addHeader(page, "RX Windows");
-        addNote(page, "Most of these need a logbook/DXCC lookup this port doesn't have; the real app's own double-click-to-track is this app's tap-to-track, already wired on the main screen.");
+        addNote(page, "\"Show distance/bearing when locator is available\" and \"Highlight current DX\" live on the General tab; this port's \"Clear RX windows when band changed\" and \"Display colours/dxcc for all messages\" are always on (stronger than the real app's own toggles, not a gap) -- see those tabs/behaviors rather than this page.");
+        addCheckbox(page, "Band Activity click to clipboard (long-press)", StationSettings.copyOnClickBandActivity(this),
+                checked -> StationSettings.setCopyOnClickBandActivity(this, checked));
+        addCheckbox(page, "Remove extra characters from decodes", StationSettings.removeExtraChars(this),
+                checked -> StationSettings.setRemoveExtraChars(this, checked));
         for (String label : new String[] {
-            "Show distance when locator is available", "Display dxcc in raw view",
-            "Band Activity click to clipboard", "Show state for US callsigns",
-            "Clear RX windows when band changed", "Show bearing when locator is available",
-            "Highlight current DX", "Display colours/dxcc for all messages",
-            "Remove extra characters from decodes", "Freeze Band Activity on mouse hover"
+            "Display dxcc in raw view", "Show state for US callsigns", "Freeze Band Activity on mouse hover"
         }) {
             addDisabledCheckbox(page, label);
         }
+        addNote(page, "\"Display dxcc in raw view\" needs a raw/undecoded view this port doesn't have; \"Show state for US callsigns\" needs a callsign-prefix-to-state database; \"Freeze on mouse hover\" has no touchscreen equivalent (there's no hover state to freeze on).");
         addDisabledRow(page, "Separator color: #777777");
         addDisabledRow(page, "Country padding: 42");
 
