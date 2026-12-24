@@ -8,6 +8,7 @@ import android.graphics.Typeface;
 import android.hardware.usb.UsbDevice;
 import android.media.AudioDeviceInfo;
 import android.media.AudioManager;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -22,8 +23,6 @@ import android.text.style.ForegroundColorSpan;
 import android.view.GestureDetector;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
-import android.view.Menu;
-import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewParent;
@@ -48,13 +47,14 @@ import androidx.appcompat.app.AppCompatDelegate;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 
-import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.tabs.TabLayout;
 import com.wsjtz.android.rig.RigConnectionHolder;
 import com.wsjtz.android.rig.RigManager;
 import com.wsjtz.ft8.message.Callsign;
 
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
@@ -62,9 +62,17 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.function.Supplier;
+
+import static com.wsjtz.android.MenuBarController.Entry.action;
+import static com.wsjtz.android.MenuBarController.Entry.checkable;
+import static com.wsjtz.android.MenuBarController.Entry.disabled;
+import static com.wsjtz.android.MenuBarController.Entry.separator;
+import static com.wsjtz.android.MenuBarController.Entry.submenu;
 
 /**
- * Single Activity recreating the real mainwindow.ui's shape (toolbar/menu,
+ * Single Activity recreating the real mainwindow.ui's shape (a real menu bar --
+ * File/Configurations/View/Mode/Decode/Save/Tools/Help, see MenuBarController --
  * top control row, Band Activity + Rx Frequency decode panes, a QSO-controls
  * tab strip with Tx1-6 macro rows, a status bar) -- see activity_main.xml.
  * Only live FT8/FT4 Rx decode, mode switching, and tap-to-track into Rx
@@ -103,7 +111,6 @@ public final class MainActivity extends AppCompatActivity {
     private TextView rxFrequencyText;
     private TextView statusBarText;
     private ToggleButton btnMonitor;
-    private MaterialToolbar toolbar;
     private int currentRxFrequencyHz = 1500;
     private Spinner bandSpinner;
     private TextView bandDialFreqText;
@@ -273,8 +280,7 @@ public final class MainActivity extends AppCompatActivity {
     private void bindViews() {
         setContentView(R.layout.activity_main);
 
-        toolbar = findViewById(R.id.toolbar);
-        setSupportActionBar(toolbar);
+        setUpMenuBar();
 
         bandActivityText = findViewById(R.id.bandActivityText);
         rxFrequencyText = findViewById(R.id.rxFrequencyText);
@@ -744,17 +750,20 @@ public final class MainActivity extends AppCompatActivity {
 
     /**
      * View > Mini lives here as an always-reachable bottom checkbox, mirroring cbMini in the real
-     * mainwindow.ui. The real app's separate View > Menus checkbox (cbMenus, hiding/showing its
-     * own menu bar) doesn't have a counterpart here -- this port's only "menu" is the toolbar's
-     * own 3-dot overflow (Settings etc.), which lives in the very toolbar a Menus checkbox would
-     * hide, so a Menus toggle here could only ever hide its own way back; removed rather than kept
-     * as a confusing, self-defeating control. The toolbar (and its overflow) is just always shown.
+     * mainwindow.ui.
      */
     private void setUpMenusAndMiniCheckboxes() {
         CheckBox cbMini = findViewById(R.id.cbMini);
 
         // Mini isn't persisted in the real app either -- it always starts unchecked.
         cbMini.setOnCheckedChangeListener((button, checked) -> applyMiniMode(checked));
+
+        // Real app's own cbMenus (F11, default checked): hides/shows the menu bar itself.
+        CheckBox cbMenus = findViewById(R.id.cbMenus);
+        View menuBarScroll = findViewById(R.id.menuBarScroll);
+        cbMenus.setChecked(true);
+        cbMenus.setOnCheckedChangeListener((button, checked) ->
+                menuBarScroll.setVisibility(checked ? View.VISIBLE : View.GONE));
 
         // Real app: cb_filtering (master on/off for the New/WorkedB4/CQ/DX/My-Call highlight
         // colors renderDecodeList applies) lives in this same bottom row, not inside the Filtering
@@ -1398,69 +1407,336 @@ public final class MainActivity extends AppCompatActivity {
         return false;
     }
 
-    @Override
-    public boolean onCreateOptionsMenu(Menu menu) {
-        getMenuInflater().inflate(R.menu.main_menu, menu);
-        return true;
+    // ------------------------------------------------------------------
+    // Real mainwindow.ui's menu bar (File/Configurations/View/Mode/Decode/
+    // Save/Tools/Help) -- see menu_bar.xml and MenuBarController. Item set,
+    // order, and default-checked state confirmed against widgets/mainwindow.ui
+    // (ai5ii build). Most of Decode/Save/Tools' ~60 knobs persist a real
+    // checked state (StationSettings.menuFlag/menuChoice) but don't yet
+    // change decode/Tx engine behavior -- same "shape present, some wired,
+    // some not" pattern already used throughout this app's checkboxes, not a
+    // dropped feature; Fox/Hound, Cabrillo, and Echo items stay disabled
+    // until those backends exist (separate phases).
+    // ------------------------------------------------------------------
+
+    private void setUpMenuBar() {
+        bindMenuBarButton(R.id.menuBarFile, this::buildFileMenu);
+        bindMenuBarButton(R.id.menuBarConfigurations, this::buildConfigurationsMenu);
+        bindMenuBarButton(R.id.menuBarView, this::buildViewMenu);
+        bindMenuBarButton(R.id.menuBarMode, this::buildModeMenu);
+        bindMenuBarButton(R.id.menuBarDecode, this::buildDecodeMenu);
+        bindMenuBarButton(R.id.menuBarSave, this::buildSaveMenu);
+        bindMenuBarButton(R.id.menuBarTools, this::buildToolsMenu);
+        bindMenuBarButton(R.id.menuBarHelp, this::buildHelpMenu);
     }
 
-    @Override
-    public boolean onPrepareOptionsMenu(Menu menu) {
-        menu.findItem(R.id.menu_view_swl_mode).setChecked(StationSettings.swlMode(this));
-        menu.findItem(R.id.menu_view_dark_mode).setChecked(StationSettings.darkMode(this));
-        return super.onPrepareOptionsMenu(menu);
+    private void bindMenuBarButton(int viewId, Supplier<List<MenuBarController.Entry>> supplier) {
+        View label = findViewById(viewId);
+        label.setOnClickListener(v -> MenuBarController.show(this, label, supplier.get()));
     }
 
-    @Override
-    public boolean onOptionsItemSelected(MenuItem item) {
-        int id = item.getItemId();
-        if (id == R.id.menu_mode_ft8 || id == R.id.menu_mode_ft4) {
-            item.setChecked(true);
-            currentMode = (id == R.id.menu_mode_ft8) ? "FT8" : "FT4";
+    /** Generic persisted checkbox for a menu item with no engine effect yet -- see {@link StationSettings#menuFlag}. */
+    private MenuBarController.Entry flagEntry(String title, String key, boolean defaultValue) {
+        boolean checked = StationSettings.menuFlag(this, key, defaultValue);
+        return checkable(title, checked, () -> StationSettings.setMenuFlag(this, key, !checked));
+    }
+
+    /** A mutually-exclusive radio group (e.g. Decode > Fast/Normal/Deep), persisted as one string -- see {@link StationSettings#menuChoice}. */
+    private List<MenuBarController.Entry> radioGroup(String key, String defaultValue, String[][] labelsAndValues) {
+        String current = StationSettings.menuChoice(this, key, defaultValue);
+        List<MenuBarController.Entry> items = new ArrayList<>();
+        for (String[] pair : labelsAndValues) {
+            String label = pair[0];
+            String value = pair[1];
+            items.add(checkable(label, value.equals(current), () -> StationSettings.setMenuChoice(this, key, value)));
+        }
+        return items;
+    }
+
+    private List<MenuBarController.Entry> buildFileMenu() {
+        return Arrays.asList(
+                disabled("Open"),
+                disabled("Open next in directory"),
+                disabled("Decode remaining files in directory"),
+                separator(),
+                disabled("Delete all *.wav && *.c2 files in SaveDir"),
+                disabled("Erase ALL.TXT"),
+                action("Erase wsjtx_log.adi", this::confirmEraseLog),
+                disabled("Erase WSPR hashtable"),
+                disabled("Reset Cabrillo log..."),
+                disabled("Export Cabrillo log..."),
+                action("Open log directory", () ->
+                        Toast.makeText(this, AdifLog.currentLocationLabel(this), Toast.LENGTH_LONG).show()),
+                separator(),
+                action("Settings...", () -> startActivity(new Intent(this, SettingsActivity.class))),
+                separator(),
+                action("Exit", this::finishAffinity)
+        );
+    }
+
+    private void confirmEraseLog() {
+        new AlertDialog.Builder(this)
+                .setTitle("Erase wsjtx_log.adi")
+                .setMessage("This clears every logged QSO from " + AdifLog.currentLocationLabel(this) + ". This cannot be undone.")
+                .setPositiveButton("Erase", (dialog, which) -> {
+                    try {
+                        AdifLog.eraseLog(this);
+                        refreshWorkedIndex();
+                        Toast.makeText(this, "Log erased", Toast.LENGTH_SHORT).show();
+                    } catch (IOException e) {
+                        Toast.makeText(this, "Erase failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    /** Real menuConfig ("Configurations"): a runtime-built list of saved profiles, not static .ui items. */
+    private List<MenuBarController.Entry> buildConfigurationsMenu() {
+        List<MenuBarController.Entry> entries = new ArrayList<>();
+        String current = MultiSettings.currentName(this);
+        for (String name : MultiSettings.allNames(this)) {
+            entries.add(checkable(name, name.equals(current), () -> {
+                MultiSettings.selectConfiguration(this, name);
+                recreate();
+            }));
+        }
+        entries.add(separator());
+        entries.add(action("Manage configurations...", () -> startActivity(new Intent(this, ConfigurationsActivity.class))));
+        return entries;
+    }
+
+    private List<MenuBarController.Entry> buildViewMenu() {
+        return Arrays.asList(
+                action("Waterfall...", () -> startActivity(new Intent(this, WaterfallActivity.class))),
+                checkable("Astronomical data", false, false, () -> {
+                }),
+                disabled("Message averaging"),
+                disabled("QSYMessage Creator"),
+                disabled("QSY Monitor"),
+                checkable("Enable QSY Popups", false, false, () -> {
+                }),
+                disabled("Echo Graph"),
+                disabled("Fast Graph"),
+                disabled("Contest log"),
+                disabled("Fox log"),
+                action("Color highlighting scheme...", () -> {
+                    Intent intent = new Intent(this, SettingsActivity.class);
+                    intent.putExtra(SettingsActivity.EXTRA_OPEN_TAB, SettingsActivity.TAB_COLORS);
+                    startActivity(intent);
+                }),
+                checkable("SWL Mode", StationSettings.swlMode(this), () -> {
+                    boolean enabled = !StationSettings.swlMode(this);
+                    StationSettings.setSwlMode(this, enabled);
+                    applySwlMode(enabled);
+                }),
+                separator(),
+                checkable("Dock Windows", false, false, () -> {
+                }),
+                // Not yet visually wired -- the real app's w_callInfo QGroupBox doesn't exist in
+                // this layout yet (central-widget restructure, same phase, still in progress);
+                // this persists real checked state ahead of that panel landing.
+                flagEntry("Call info", "view_call_info", true),
+                checkable("Dark mode", StationSettings.darkMode(this), () -> {
+                    boolean enabled = !StationSettings.darkMode(this);
+                    StationSettings.setDarkMode(this, enabled);
+                    if (btnMonitor.isChecked()) {
+                        btnMonitor.setChecked(false); // stops monitoring cleanly before this Activity is torn down below
+                    }
+                    AppCompatDelegate.setDefaultNightMode(
+                            enabled ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
+                    recreate();
+                }),
+                separator(),
+                disabled("Raw View"),
+                disabled("PSK Reporter"),
+                flagEntry("Sees me", "view_sees_me", false),
+                flagEntry("New stations only", "view_new_stations_only", false)
+        );
+    }
+
+    // Decode > Mode menu: this port's :core already has FT2/JT65/MSK144/Q65/WSPR/FST4/FST4W
+    // decoders, but SlotCaptureEngine's capture/dispatch pipeline currently only drives FT8/FT4
+    // -- extending it to the rest is real, substantial follow-on work (each mode has its own slot
+    // period and decode entry point), not done here. JT4/JT9/Echo/FreqCal have no :core decoder at
+    // all. Selecting any of those says so via a Toast rather than silently doing nothing.
+    private static final Set<String> ENGINE_BACKED_MODES = new HashSet<>(Arrays.asList("FT8", "FT4"));
+
+    private List<MenuBarController.Entry> buildModeMenu() {
+        return Arrays.asList(
+                modeEntry("FST4"), modeEntry("FT4"), modeEntry("FT2"), modeEntry("FT8"),
+                separator(),
+                modeEntry("JT4"), modeEntry("JT9"), modeEntry("JT65"), modeEntry("Q65"),
+                separator(),
+                modeEntry("MSK144"),
+                separator(),
+                modeEntry("FST4W"), modeEntry("WSPR"),
+                separator(),
+                modeEntry("Echo"),
+                separator(),
+                modeEntry("FreqCal")
+        );
+    }
+
+    private MenuBarController.Entry modeEntry(String mode) {
+        return checkable(mode, mode.equals(currentMode), () -> {
+            if (!ENGINE_BACKED_MODES.contains(mode)) {
+                Toast.makeText(this, "Mode engine for " + mode + " isn't wired into the capture/decode pipeline yet in this port", Toast.LENGTH_LONG).show();
+                return;
+            }
+            currentMode = mode;
             engine.setMode(currentMode);
             if (btnMonitor.isChecked()) {
                 statusBarText.setText("Rx -- monitoring " + currentMode);
             }
-            return true;
+        });
+    }
+
+    private List<MenuBarController.Entry> buildDecodeMenu() {
+        List<MenuBarController.Entry> entries = new ArrayList<>();
+        entries.addAll(radioGroup("decode_depth", "deep", new String[][]{
+                {"Fast", "fast"}, {"Normal", "normal"}, {"Deep", "deep"}
+        }));
+        entries.add(separator());
+        entries.add(flagEntry("Use multi-threaded FT8 decoder", "use_mt_ft8", true));
+        entries.add(submenu("Parameters", buildParametersMenu()));
+        entries.add(separator());
+        entries.add(flagEntry("Enable averaging", "include_averaging", false));
+        entries.add(flagEntry("Enable deep search", "include_correlation", false));
+        entries.add(flagEntry("Enable AP", "enable_ap_ft8", false));
+        entries.add(flagEntry("Enable AP", "enable_ap_jt65", false));
+        entries.add(flagEntry("Enable AP for DX Call", "enable_ap_dxcall", false));
+        entries.add(flagEntry("Hide AP information", "hide_ap_info", false));
+        entries.add(flagEntry("Auto Clear Avg after decode", "auto_clear_avg", false));
+        entries.add(flagEntry("Disable clicks on waterfall", "disable_clicks_on_waterfall", false));
+        entries.add(flagEntry("Reduce false decodes", "reduce_false_decodes", false));
+        entries.add(separator());
+        entries.add(flagEntry("Wideband DX Call search", "ft8_wideband_dxcall_search", false));
+        entries.add(flagEntry("Hide FT8 dupe messages", "hide_ft8_dupe_messages", true));
+        entries.add(flagEntry("Skip a8 decodes", "no_mtd_a8_decodes", false));
+        entries.add(separator());
+        entries.add(flagEntry("Full Duplex Mode", "full_duplex_mode", false));
+        return entries;
+    }
+
+    private List<MenuBarController.Entry> buildParametersMenu() {
+        List<MenuBarController.Entry> entries = new ArrayList<>();
+        entries.add(submenu("Decoder sensitivity", radioGroup("ft8_sensitivity", "subpass", new String[][]{
+                {"Minimum", "min"}, {"Use low thresholds", "low"}, {"Use subpass", "subpass"}
+        })));
+        entries.add(submenu("Decoder start", radioGroup("ft8_decoder_start", "normal", new String[][]{
+                {"2-Stage", "two_stage"}, {"3-Stage", "three_stage"}, {"Early", "early"}, {"Normal", "normal"}, {"Late", "late"}
+        })));
+        List<String[]> threadPairs = new ArrayList<>();
+        threadPairs.add(new String[]{"Auto", "auto"});
+        for (int i = 1; i <= 12; i++) {
+            threadPairs.add(new String[]{String.valueOf(i), String.valueOf(i)});
         }
-        if (id == R.id.menu_config_settings) {
-            startActivity(new Intent(this, SettingsActivity.class));
-            return true;
+        entries.add(submenu("Number of FT8 threads", radioGroup("ft8_threads", "auto", threadPairs.toArray(new String[0][]))));
+        entries.add(submenu("QSO RX freq sensitivity", radioGroup("qso_rx_freq_sensitivity", "medium", new String[][]{
+                {"Low", "low"}, {"Medium", "medium"}, {"High", "high"}
+        })));
+        entries.add(submenu("Decoding cycles", radioGroup("decoding_cycles", "3", new String[][]{
+                {"1", "1"}, {"2", "2"}, {"3", "3"}
+        })));
+        return entries;
+    }
+
+    private List<MenuBarController.Entry> buildSaveMenu() {
+        List<MenuBarController.Entry> entries = new ArrayList<>();
+        entries.addAll(radioGroup("save_mode", "none", new String[][]{
+                {"None", "none"}, {"Save decoded", "decoded"}, {"Save all", "all"}
+        }));
+        entries.add(separator());
+        entries.addAll(radioGroup("all_txt_split", "dont_split", new String[][]{
+                {"Don't split ALL.TXT", "dont_split"}, {"Split ALL.TXT yearly", "yearly"}, {"Split ALL.TXT monthly", "monthly"}
+        }));
+        entries.add(flagEntry("Disable writing of ALL.TXT", "disable_all_txt", false));
+        return entries;
+    }
+
+    private List<MenuBarController.Entry> buildToolsMenu() {
+        return Arrays.asList(
+                disabled("Erase reference spectrum"),
+                disabled("Measure reference spectrum"),
+                separator(),
+                disabled("Measure phase response"),
+                disabled("Equalization tools..."),
+                separator(),
+                checkable("Execute frequency calibration cycle", false, false, () -> {
+                }),
+                disabled("Solve for calibration parameters"),
+                separator(),
+                flagEntry("WSJT-Z Debug", "wsjtz_debug", false)
+        );
+    }
+
+    private List<MenuBarController.Entry> buildHelpMenu() {
+        return Arrays.asList(
+                action("Release Notes", () -> openUrl("https://wsjt.sourceforge.io/Release_Notes.txt")),
+                action("Online User Guide", () -> openUrl("https://wsjt.sourceforge.io/wsjtx-doc/wsjtx-main.html")),
+                action("Local User Guide", () -> openUrl("https://wsjt.sourceforge.io/wsjtx-doc/wsjtx-main.html")),
+                action("FT8 DXpedition Mode User Guide", () -> openUrl("https://wsjt.sourceforge.io/FT8_DXpedition_Mode.pdf")),
+                action("Quick-Start Guide to FST4 and FST4W", () -> openUrl("https://wsjt.sourceforge.io/FST4_Quick_Start.pdf")),
+                disabled("Download Samples..."),
+                separator(),
+                action("Keyboard shortcuts", () -> Toast.makeText(this, "See the Online User Guide for keyboard shortcuts", Toast.LENGTH_LONG).show()),
+                action("Special mouse commands", () -> Toast.makeText(this, "See the Online User Guide for special mouse commands", Toast.LENGTH_LONG).show()),
+                action("List of Type 1 prefixes and suffixes", () -> Toast.makeText(this, "See the Online User Guide for the prefix/suffix list", Toast.LENGTH_LONG).show()),
+                separator(),
+                action("Copyright notice", this::showCopyrightNotice),
+                separator(),
+                action("About WSJT-X", this::showAboutWsjtx),
+                action("About WSJT-Z", this::showAboutWsjtz)
+        );
+    }
+
+    private void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) {
+            Toast.makeText(this, "Couldn't open " + url, Toast.LENGTH_LONG).show();
         }
-        if (id == R.id.menu_file_configurations) {
-            startActivity(new Intent(this, ConfigurationsActivity.class));
-            return true;
-        }
-        if (id == R.id.menu_view_colors) {
-            Intent intent = new Intent(this, SettingsActivity.class);
-            intent.putExtra(SettingsActivity.EXTRA_OPEN_TAB, SettingsActivity.TAB_COLORS);
-            startActivity(intent);
-            return true;
-        }
-        if (id == R.id.menu_view_swl_mode) {
-            boolean enabled = !item.isChecked();
-            item.setChecked(enabled);
-            StationSettings.setSwlMode(this, enabled);
-            applySwlMode(enabled);
-            return true;
-        }
-        if (id == R.id.menu_view_waterfall) {
-            startActivity(new Intent(this, WaterfallActivity.class));
-            return true;
-        }
-        if (id == R.id.menu_view_dark_mode) {
-            boolean enabled = !item.isChecked();
-            item.setChecked(enabled);
-            StationSettings.setDarkMode(this, enabled);
-            if (btnMonitor.isChecked()) {
-                btnMonitor.setChecked(false); // stops monitoring cleanly before this Activity is torn down below
-            }
-            AppCompatDelegate.setDefaultNightMode(
-                    enabled ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
-            recreate();
-            return true;
-        }
-        return super.onOptionsItemSelected(item);
+    }
+
+    /** Verbatim from mainwindow.cpp's on_actionCopyright_Notice_triggered -- required GPL attribution text, not paraphrased. */
+    private void showCopyrightNotice() {
+        new AlertDialog.Builder(this)
+                .setTitle("Copyright Notice")
+                .setMessage("If you make fair use of any part of WSJT-X under terms of the GNU General Public License, "
+                        + "you must display the following copyright notice prominently in your derivative work:\n\n"
+                        + "\"The algorithms, source code, look-and-feel of WSJT-X and related programs, and protocol "
+                        + "specifications for the modes FSK441, FST4, FT8, JT4, JT6M, JT9, JT65, JTMS, QRA64, Q65, MSK144 "
+                        + "are Copyright (C) 2001-2024 by one or more of the following authors: Joseph Taylor, K1JT; "
+                        + "Bill Somerville, G4WJS; Steven Franke, K9AN; Nico Palermo, IV3NWV; Greg Beam, KI7MT; Michael "
+                        + "Black, W9MDB; Edson Pereira, PY2SDR; Philip Karn, KA9Q; Uwe Risse, DG2YCB; Brian Moran, N9ADG; "
+                        + "and other members of the WSJT Development Group.\"")
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    private void showAboutWsjtx() {
+        new AlertDialog.Builder(this)
+                .setTitle("About WSJT-X")
+                .setMessage("This Android app is a port built on WSJT-X/WSJT-Z's algorithms and protocol specifications "
+                        + "(see Help > Copyright notice). It is not the official WSJT-X desktop application.")
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    /** Real text from mainwindow.cpp's ZMessage() (the ai5ii/SQ9FVE "About WSJT-Z" dialog), version line adapted for this port. */
+    private void showAboutWsjtz() {
+        new AlertDialog.Builder(this)
+                .setTitle("About WSJT-Z")
+                .setMessage("WSJT-Z Android\n\n"
+                        + "An Android port of SQ9FVE's WSJT-Z (itself based on K1JT's WSJT-X), built on this project's "
+                        + "own Java decode engine rather than the original Fortran/C++.\n\n"
+                        + "Resources:\n"
+                        + "\u2022 https://groups.io/g/WSJT-Z/topics\n"
+                        + "\u2022 https://github.com/sq9fve/wsjt-z\n\n"
+                        + "Special thanks to all our beta testers for their contributions and feedback.")
+                .setPositiveButton("OK", null)
+                .show();
     }
 
     /** Tapping a Band Activity line tracks that frequency into Rx Frequency -- real WSJT-X behavior (there, a double-click). */

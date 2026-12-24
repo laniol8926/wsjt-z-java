@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Real mainwindow.ui's menu bar (File/Configurations/View/Mode/Decode/Save/Tools/Help), as a
+     literal row of tappable labels: each opens a real popup directly below it (see
+     MenuBarController), not Android's usual hidden 3-dot overflow. Shared by both the portrait
+     and landscape activity_main layouts via include. Hidden/shown by the bottom row's "Menus"
+     checkbox (cbMenus), matching the real app's own View > Menus toggle. -->
+<HorizontalScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/menuBarScroll"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="#F0F0F0"
+    android:scrollbars="none">
+
+    <LinearLayout
+        android:id="@+id/menuBar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal">
+
+        <TextView android:id="@+id/menuBarFile" style="@style/MenuBarLabel" android:text="File" />
+        <TextView android:id="@+id/menuBarConfigurations" style="@style/MenuBarLabel" android:text="Configurations" />
+        <TextView android:id="@+id/menuBarView" style="@style/MenuBarLabel" android:text="View" />
+        <TextView android:id="@+id/menuBarMode" style="@style/MenuBarLabel" android:text="Mode" />
+        <TextView android:id="@+id/menuBarDecode" style="@style/MenuBarLabel" android:text="Decode" />
+        <TextView android:id="@+id/menuBarSave" style="@style/MenuBarLabel" android:text="Save" />
+        <TextView android:id="@+id/menuBarTools" style="@style/MenuBarLabel" android:text="Tools" />
+        <TextView android:id="@+id/menuBarHelp" style="@style/MenuBarLabel" android:text="Help" />
+    </LinearLayout>
+</HorizontalScrollView>

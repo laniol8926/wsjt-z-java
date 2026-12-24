@@ -243,6 +243,11 @@ final class AdifLog {
         writeRaw(context, bytes);
     }
 
+    /** File > Erase wsjtx_log.adi: replaces the log with just a fresh header, same net effect as the real app's delete-and-recreate without disturbing a linked external file's identity. */
+    static void eraseLog(Context context) throws IOException {
+        writeRaw(context, header());
+    }
+
     private static boolean isEmpty(String s) {
         return s == null || s.isEmpty();
     }

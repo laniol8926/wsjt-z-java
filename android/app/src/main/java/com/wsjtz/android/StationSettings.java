@@ -390,6 +390,30 @@ final class StationSettings {
         prefs(context).edit().putBoolean(key, value).apply();
     }
 
+    /**
+     * Generic persisted state for {@link MenuBarController}'s real-mainwindow.ui menu actions
+     * (menuDecode/menuSave/menuTools/menuView etc.) -- most of these ~120 actions have no
+     * operational effect on the decode/Tx engine yet (same "shape present, some wired, some not"
+     * pattern already used throughout this app's checkboxes), but their checked state is real and
+     * persists, matching the real app's own menu checkmarks exactly rather than always resetting.
+     */
+    static boolean menuFlag(Context context, String key, boolean defaultValue) {
+        return flag(context, "menu_" + key, defaultValue);
+    }
+
+    static void setMenuFlag(Context context, String key, boolean value) {
+        setFlag(context, "menu_" + key, value);
+    }
+
+    /** Same as {@link #menuFlag}, for a mutually-exclusive radio group (e.g. Decode > Fast/Normal/Deep) stored as one string. */
+    static String menuChoice(Context context, String key, String defaultValue) {
+        return prefs(context).getString("menu_" + key, defaultValue);
+    }
+
+    static void setMenuChoice(Context context, String key, String value) {
+        prefs(context).edit().putString("menu_" + key, value).apply();
+    }
+
     /** Main screen's Filtering tab -- "New"/"New on band" columns (real app: filter_callB4 etc.,
      * all default false) and "Continents" (filter_c_EU etc., all default true) and "LOTW Only"
      * (filter_LOTW, default false; see MainActivity's own note -- this port has no real LOTW user

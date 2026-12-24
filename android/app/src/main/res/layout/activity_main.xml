@@ -5,12 +5,7 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <com.google.android.material.appbar.MaterialToolbar
-        android:id="@+id/toolbar"
-        android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        android:background="?attr/colorPrimary"
-        app:title="@string/app_name" />
+    <include layout="@layout/menu_bar" />
 
     <!-- decodes_splitter equivalent: Band Activity above Rx Frequency,
          stacked (not side-by-side like the desktop) since a phone's width
@@ -508,6 +503,14 @@
                 android:textOn="Pounce"
                 android:textOff="Pounce"
                 android:enabled="false" />
+
+            <CheckBox
+                android:id="@+id/cbMenus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:checked="true"
+                android:text="Menus" />
 
             <CheckBox
                 android:id="@+id/cbMini"

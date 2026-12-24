@@ -3203,6 +3203,81 @@ live network/file-system state (not mocked); the color picker opens,
 shows the current color checked, and a newly-picked color persists and
 re-renders the row's `[bg: ...] [fg: ...]` status immediately.
 
+### Phase 20 -- true UI parity, Linux WSJT-Z -> Android (begun)
+
+The user corrected the project's whole premise: this port had drifted into
+a "load the real shape, wire a slice" simplification rather than the exact
+widget-for-widget parity originally intended -- "a popup in Linux should be
+a popup in Android. A checkbox in Linux should be a checkbox." Investigation
+of `widgets/mainwindow.ui` (the ai5ii build the user actually runs, not
+upstream `mainwindow-orig.ui`) confirmed the gap is real: 266 widgets, a
+14-menu/120-action menu bar, and a `QStackedWidget` swapping per-mode
+control panels, versus this port's old ~85-widget screen with no menu bar
+at all (Settings/Config lived behind Android's hidden 3-dot overflow). Per
+the user's explicit direction, nothing is being dropped: Fox/Hound,
+Cabrillo contest logging, and the Echo/EME graph have zero backing logic in
+`:core` today, but they're scoped as later phases (real backend first, then
+UI), not skipped.
+
+**This increment -- the real menu bar.** Replaced the Android
+`MaterialToolbar` (and its hidden options-menu overflow) with a literal
+horizontal row of tappable labels -- File / Configurations / View / Mode /
+Decode / Save / Tools / Help -- each opening a real `PopupMenu` anchored
+directly below it, the closest Android equivalent to a desktop menu
+flyout. A real mainwindow.ui submenu (e.g. Decode > Parameters > Decoder
+sensitivity) becomes a follow-up popup anchored to the same label when its
+parent item is tapped -- `MenuBarController` implements this generically
+(`Entry`: action / checkable / submenu / separator), while `MainActivity`'s
+new `build*Menu()` methods hold the ~120 real items, confirmed one-by-one
+against `mainwindow.ui`/`mainwindow.cpp` (menu order, labels, default-
+checked state, and real handler behavior where one exists).
+
+Real, not just present: Mode's FT8/FT4 switching (unchanged); File's
+Settings/Exit/Erase wsjtx_log.adi (new -- `AdifLog.eraseLog`, with a confirm
+dialog) /Open log directory; View's Waterfall/Colors/SWL Mode/Dark mode;
+Configurations' menu is built at runtime from `MultiSettings.allNames()`
+with the active profile checked, exactly like the real app's own
+runtime-populated `menuConfig`; Help's Release Notes/FT8 DXpedition Guide/
+FST4 Quick-Start open their real `wsjt.sourceforge.io` URLs, and Copyright
+Notice reproduces the real app's GPL attribution text verbatim. The
+remaining ~60 Decode/Save/Tools knobs (decoder sensitivity, ALL.TXT
+splitting, AP/averaging toggles, etc.) persist a real checked state via two
+new generic `StationSettings` helpers (`menuFlag`/`menuChoice`) and show the
+right default every time the menu reopens, but don't yet change decode/Tx
+engine behavior -- the same "shape present, some wired, some not" pattern
+already used throughout this app's checkboxes, not a dropped feature.
+JT4/JT9/Echo/FreqCal appear in the Mode menu matching the real app's exact
+item set, but selecting them (or any mode `:core` has a decoder for but
+`SlotCaptureEngine` doesn't yet dispatch -- FT2/JT65/MSK144/Q65/WSPR/FST4/
+FST4W) now says so via a Toast instead of silently doing nothing; extending
+the capture engine to all `:core`-backed modes is real, substantial
+follow-on work, flagged as the next priority after finishing the main
+window's layout.
+
+Also added: the real `cbMenus` checkbox (F11 in the real app, default
+checked) in its real position in the bottom row, now actually wired to
+hide/show the whole menu bar -- previously removed from this port entirely
+on the theory the only "menu" was the toolbar overflow a Menus toggle would
+hide along with itself; a real visible menu bar changes that.
+
+**Verified live**: the menu bar renders in its real position above Band
+Activity; Mode shows FST4/FT4/FT2/FT8/.../FreqCal with FT8 checked, exactly
+matching the real app's menu order and runtime default; Decode shows Fast/
+Normal/Deep (Deep checked) and Use multi-threaded FT8 decoder (checked),
+and tapping "Parameters" opens a real nested flyout (Decoder sensitivity/
+Decoder start/Number of FT8 threads/QSO RX freq sensitivity/Decoding
+cycles); Configurations lists the device's real saved profiles (RS-978,
+(tr)usdx, Default, FT-857D, QMX) with the active one checked; unchecking
+Menus hides the bar and re-checking it restores the bar, both confirmed via
+screenshot; live FT8 decoding continued uninterrupted throughout with no
+crashes (`logcat` clean of `FATAL`/`AndroidRuntime`).
+
+**Still to do this phase** (see plan): the central widget layout (Call Info
+groupbox, band/Pwr-column reorg, real status bar with its 8 real indicator
+labels, bottom button row renamed to the real labels), the `tabWidget`'s 9
+real tabs and the WSPR controls page, Log QSO/Astro/Wide Graph parity, then
+Fox/Hound, Cabrillo, and Echo with real backend logic.
+
 ## Building
 
 ```

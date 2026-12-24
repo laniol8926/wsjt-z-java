@@ -18,12 +18,7 @@
     android:layout_height="match_parent"
     android:orientation="vertical">
 
-    <com.google.android.material.appbar.MaterialToolbar
-        android:id="@+id/toolbar"
-        android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
-        android:background="?attr/colorPrimary"
-        app:title="@string/app_name" />
+    <include layout="@layout/menu_bar" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -493,6 +488,14 @@
                 android:textOn="Pounce"
                 android:textOff="Pounce"
                 android:enabled="false" />
+
+            <CheckBox
+                android:id="@+id/cbMenus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:checked="true"
+                android:text="Menus" />
 
             <CheckBox
                 android:id="@+id/cbMini"
