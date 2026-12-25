@@ -147,6 +147,8 @@ public final class MainActivity extends AppCompatActivity {
     // reset whenever DX Call itself changes (a fresh station means a fresh exchange).
     private String currentRptSent = "";
     private String currentRptRcvd = "";
+    private Spinner specialModeSpinner;
+    private boolean suppressSpecialModeCallback;
     private View callInfoPanel;
     private EditText ciDxCall;
     private TextView ciDxcc;
@@ -908,12 +910,14 @@ public final class MainActivity extends AppCompatActivity {
         // whatever it physically was on before (the bug this retune call exists to close).
         retuneRigForBand(currentBand);
         updateStatusModeText(); // picks up a Special operating activity change made in Settings > Advanced
+        refreshSpecialModeSpinnerSelection();
     }
 
-    /** Real app's ui->labDXped: shows the active contest's name next to the mode once Settings > Advanced's Special operating activity is set to a Cabrillo contest type. */
+    /** Real app's ui->labDXped: shows the active contest's name next to the mode once Settings > Advanced's Special operating activity is set to a Cabrillo contest type, or "Fox"/"Hound" for those two. */
     private void updateStatusModeText() {
         SpecialOperatingActivity specialOp = SpecialOperatingActivity.fromOrdinal(StationSettings.specialOp(this));
-        statusMode.setText(specialOp.isCabrilloContest() ? currentMode + " (" + specialOp.label + ")" : currentMode);
+        statusMode.setText(specialOp == SpecialOperatingActivity.NONE ? currentMode
+                : currentMode + " (" + specialOp.label + ")");
     }
 
     private void refreshWorkedIndex() {
@@ -1295,6 +1299,7 @@ public final class MainActivity extends AppCompatActivity {
         runOnUiThread(() -> {
             bandActivityDecodes.add(decode);
             maybeTrackExchangeReport(decode);
+            maybeHoundReply(decode);
             maybePounce(decode);
             maybeForceCallFirst(decode);
             maybeAutoCall(decode);
@@ -1351,6 +1356,58 @@ public final class MainActivity extends AppCompatActivity {
             }
         }
         return null;
+    }
+
+    /**
+     * Fox/Hound mode's core Hound-side mechanic (real app's hound_reply(), invoked from the real
+     * decode-processing switch at mainwindow.cpp's ~line 6013-6058): once we've called a Fox (Tx2)
+     * and it personally replies to us with a report, that reply lands on the Fox's own dedicated
+     * split sub-frequency, not whatever frequency we called on -- so before replying we retune to
+     * that exact frequency (this port's Rx and Tx frequency being one and the same value already
+     * makes this simple, unlike the real app's separate TxFreqSpinBox), then answer with "R" plus
+     * our own measured report, which in this port's generic Tx-slot vocabulary is Tx4 (Fox/Hound's
+     * own Tx3 slot always carries R+report content, never plain +report, since the Fox always
+     * speaks first with a report -- confirmed by the real app's own m_nSentFoxRrpt field comment,
+     * "Serial number for next R+rpt Hound will send to Fox"). A later RR73 from the Fox ends the
+     * exchange the same way stopping Tx and prompting Log QSO does for an ordinary QSO.
+     * SuperFox's multi-stream ";"-delimited message format (several Hounds' replies packed into
+     * one Fox transmission) is a materially different parse, left out of this port's scope --
+     * SuperFox stays disabled in Settings for the same reason.
+     */
+    private void maybeHoundReply(SlotDecode decode) {
+        if (SpecialOperatingActivity.fromOrdinal(StationSettings.specialOp(this)) != SpecialOperatingActivity.HOUND) {
+            return;
+        }
+        String myCall = StationSettings.myCall(this);
+        String dxCall = dxCallEditText.getText().toString().trim();
+        if (myCall.isEmpty() || dxCall.isEmpty() || !isForUs(decode.message, myCall)) {
+            return;
+        }
+        String sender = extractCallsign(decode.message, myCall);
+        if (sender == null || !sender.equalsIgnoreCase(dxCall)) {
+            return;
+        }
+        String trimmed = decode.message.trim().toUpperCase(Locale.US);
+        if (trimmed.endsWith(" RR73") || trimmed.endsWith(" 73")) {
+            if (txEngine.isTransmitting()) {
+                txEngine.abort();
+            }
+            showLogQsoDialog();
+            return;
+        }
+        if (txEngine.isTransmitting() || extractReport(decode.message) == null) {
+            return;
+        }
+        // Retune to the Fox's own reply sub-frequency before replying.
+        currentRxFrequencyHz = (int) Math.round(decode.freqHz);
+        updateWaterfallFreqLabel();
+        engine.setSingleDecode(StationSettings.singleDecode(this), currentRxFrequencyHz);
+        selectTxSlot(3); // Tx4: R+report
+        if (!btnEnableTx.isChecked()) {
+            btnEnableTx.setChecked(true);
+        }
+        Toast.makeText(this, "Hound: replying to " + dxCall + " on " + currentRxFrequencyHz + " Hz", Toast.LENGTH_SHORT).show();
+        sendTx(3, txMacroEditTexts.get(3).getText().toString());
     }
 
     /**
@@ -2290,26 +2347,51 @@ public final class MainActivity extends AppCompatActivity {
         renderDecodeList(rxFrequencyText, matching);
     }
 
-    /** Real app's cb_specialMode (F/H: None/Fox/Hound) -- present matching the real shape, inert (persists the choice only) until the Fox/Hound phase lands its own backend. */
+    /**
+     * Real app's cb_specialMode (F/H: None/Fox/Hound): a 3-way shortcut onto the *same*
+     * special-operating-activity state as Settings > Advanced's full 9-option radio group
+     * (on_cb_specialMode_currentIndexChanged calls the real app's own setSpecial_None/Fox/Hound
+     * directly on m_config, not a separate flag) -- selecting one here overwrites whatever
+     * contest type was chosen there, matching the real app exactly. Previously this port tracked
+     * its own independent "special_mode_fox"/"special_mode_hound" flags, unsynced with
+     * StationSettings.specialOp -- a real bug (the two selectors could silently disagree), fixed
+     * here by sharing the one real ordinal both ways.
+     */
     private void setUpSpecialModeSpinner() {
-        Spinner spinner = findViewById(R.id.specialModeSpinner);
+        specialModeSpinner = findViewById(R.id.specialModeSpinner);
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item,
                 Arrays.asList("F/H: None", "F/H: Fox", "F/H: Hound"));
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinner.setAdapter(adapter);
-        spinner.setSelection(StationSettings.menuFlag(this, "special_mode_hound", false) ? 2
-                : StationSettings.menuFlag(this, "special_mode_fox", false) ? 1 : 0);
-        spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+        specialModeSpinner.setAdapter(adapter);
+        refreshSpecialModeSpinnerSelection();
+        specialModeSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                StationSettings.setMenuFlag(MainActivity.this, "special_mode_fox", position == 1);
-                StationSettings.setMenuFlag(MainActivity.this, "special_mode_hound", position == 2);
+                if (suppressSpecialModeCallback) {
+                    return;
+                }
+                SpecialOperatingActivity chosen = position == 1 ? SpecialOperatingActivity.FOX
+                        : position == 2 ? SpecialOperatingActivity.HOUND : SpecialOperatingActivity.NONE;
+                StationSettings.setSpecialOp(MainActivity.this, chosen.ordinal());
+                updateStatusModeText();
             }
 
             @Override
             public void onNothingSelected(AdapterView<?> parent) {
             }
         });
+    }
+
+    /** Re-reads the shared specialOp state -- called on first setup and again from {@link #onResume} so a contest type picked in Settings > Advanced (or Fox/Hound picked there) is reflected here too. */
+    private void refreshSpecialModeSpinnerSelection() {
+        if (specialModeSpinner == null) {
+            return;
+        }
+        SpecialOperatingActivity current = SpecialOperatingActivity.fromOrdinal(StationSettings.specialOp(this));
+        suppressSpecialModeCallback = true;
+        specialModeSpinner.setSelection(current == SpecialOperatingActivity.HOUND ? 2
+                : current == SpecialOperatingActivity.FOX ? 1 : 0);
+        suppressSpecialModeCallback = false;
     }
 
     /** Real app's w_callInfo QGroupBox -- see call_info_panel.xml. */

@@ -3773,6 +3773,79 @@ R-01"), and Log QSO's Rpt Sent field opened pre-filled with the same
 value ("-08" on a later cycle) with Rpt Rcvd correctly still blank
 (this station never decoded addressed to us). No crashes throughout.
 
+### Phase 7 -- Fox/Hound (begun): Hound-side reply, and a real dual-state bug fixed
+
+Read `widgets/mainwindow.h`/`mainwindow.cpp`'s Fox/Hound state (`m_foxQSO`,
+`m_houndQueue`, `m_foxQSOinProgress`, `hound_reply()`, the real decode-
+processing switch at ~line 6013-6058), `models/FoxLog.cpp`, and
+`widgets/FoxLogWindow.cpp`. Fox's own side is a full multi-QSO
+orchestrator (a simultaneous-caller queue, per-QSO timing counters, a
+persistent log-recovery file, its own log window) -- an order of
+magnitude bigger than anything built so far and out of scope for this
+pass. Hound's side is comparatively small -- one station calling one
+Fox and replying once its personalized report comes back -- and is
+what this phase actually builds.
+
+- **A real pre-existing bug fixed first**: this port had *two*
+  independent, unsynced "are we in Fox/Hound mode" states -- the main
+  screen's "F/H: None/Fox/Hound" dropdown (`special_mode_fox`/
+  `special_mode_hound` flags) and Settings > Advanced's full 9-option
+  "Special operating activity" spinner (`StationSettings.specialOp`,
+  added in Phase 6). The real app has exactly one `m_specOp`/`SpecOp`
+  state; its own main-window F/H combo box is confirmed (`mainwindow.cpp`'s
+  `on_cb_specialMode_currentIndexChanged`) to write directly into that
+  same state via `setSpecial_None/Fox/Hound`, not a separate setting.
+  Fixed by making the main-screen dropdown read/write
+  `StationSettings.specialOp` directly (mapped to its None/Fox/Hound
+  ordinals), refreshed on `onResume` so a contest type or Fox/Hound
+  chosen in Settings shows up here too, matching the real app's actual
+  single-source-of-truth architecture.
+- **Status bar**: the mode suffix (already showing e.g. "FT8 (NA VHF)"
+  for Cabrillo contests since Phase 6) now also shows "FT8 (Fox)"/
+  "FT8 (Hound)", matching the real app's `labDXped` showing those two
+  labels too, not just contest names.
+- **`maybeHoundReply(decode)`**: a new handler in the same per-decode
+  chain as `maybeTrackExchangeReport`/`maybeAutoCall`. Calling a Fox
+  itself needed no new code -- it's identical to any other station's
+  tap-to-track + Tx2, already built. What's new: once the Fox we're
+  calling personally replies with a report, that reply lands on the
+  Fox's own dedicated split sub-frequency, not whatever frequency we
+  called on, so before replying this port retunes to the exact
+  frequency that decode was found at (this port's Rx and Tx frequency
+  already being one value makes this simpler than the real app's
+  separate `TxFreqSpinBox`), then replies with "R" + our own measured
+  report -- which in this port's generic Tx-slot vocabulary is Tx4, not
+  Tx3 (confirmed from source: the real app's Fox/Hound Tx3 slot always
+  carries R+report content, never plain +report, since the Fox always
+  speaks first with a report -- the real `m_nSentFoxRrpt` field's own
+  comment, "Serial number for next R+rpt Hound will send to Fox",
+  confirms this). A later RR73 from the Fox stops transmitting and
+  prompts Log QSO, the same as an ordinary QSO's own ending. SuperFox's
+  multi-stream ";"-delimited message format (several Hounds' replies
+  packed into one Fox transmission) is a materially different parse,
+  left out of this port's scope -- SuperFox stays disabled in Settings
+  for the same reason, and Fox's own side remains fully deferred.
+
+**Not live-verified**: the test device dropped to 5% battery mid-phase
+and went unreachable before this could be checked on real hardware.
+Separately, Hound's reply trigger has no real counterpart to verify
+against regardless -- there is no live Fox DXpedition transmitting on
+the bands this project tests against, so even with the device
+available this specific path could only be exercised by a synthetic
+decode, not real over-the-air traffic (unlike the signal-report
+tracking above, which real CQ traffic exercised directly). The dual-
+state bug fix and status bar label are straightforward and reuse
+already-verified code paths (the same `StationSettings.specialOp`
+read/write Phase 6 already proved live, and the same status-bar suffix
+logic already proved live for Cabrillo contests); `maybeHoundReply`
+itself reuses `isForUs`/`extractCallsign`/`extractReport` (all
+individually live-verified via the signal-report-tracking work above)
+and the same retune/`selectTxSlot`/`sendTx` calls tap-to-track and the
+Tx macro rows already exercise live elsewhere in this app -- but the
+specific new wiring connecting them has only been verified by code
+review, not an actual live trigger. Needs a real on-device check (with
+either a cooperative test transmission or further instrumentation) next.
+
 ## Building
 
 ```
