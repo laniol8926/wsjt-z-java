@@ -149,6 +149,36 @@
             android:layout_weight="1"
             android:orientation="vertical">
 
+            <LinearLayout
+                android:id="@+id/pwrRow"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:gravity="center_vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Pwr" />
+                <ProgressBar
+                    android:id="@+id/signalMeter"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:max="100"
+                    android:progress="0" />
+            </LinearLayout>
+
+            <include layout="@layout/qso_tabs" />
+            <include layout="@layout/wspr_controls" />
+
+            <!-- Call/Grid/F-H and the Auto CQ row (below): real app groups both right
+                 above the action-button row, after Tx1-6, not above it, as this
+                 port's two blocks used to sit. -->
+
             <!-- DX Call (real app: ui->dxCallEntry): see portrait layout's comment. -->
             <LinearLayout
                 android:layout_width="match_parent"
@@ -184,34 +214,14 @@
                     android:inputType="textCapCharacters"
                     android:fontFamily="monospace"
                     android:maxLines="1" />
+                <!-- Real app: cb_specialMode (F/H: None/Fox/Hound): a 3-way shortcut sharing
+                     StationSettings.specialOp with Settings > Advanced's full radio group; see
+                     MainActivity#setUpSpecialModeSpinner. -->
                 <Spinner
                     android:id="@+id/specialModeSpinner"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/pwrRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:gravity="center_vertical">
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Pwr" />
-                <ProgressBar
-                    android:id="@+id/signalMeter"
-                    style="?android:attr/progressBarStyleHorizontal"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginStart="8dp"
-                    android:max="100"
-                    android:progress="0" />
             </LinearLayout>
 
             <!-- Auto CQ / Auto Call / Hold Tx Freq / Tx even-1st: see portrait layout's comment. -->
@@ -254,9 +264,6 @@
                         android:text="Tx even/1st" />
                 </LinearLayout>
             </HorizontalScrollView>
-
-            <include layout="@layout/qso_tabs" />
-            <include layout="@layout/wspr_controls" />
         </LinearLayout>
     </LinearLayout>
 

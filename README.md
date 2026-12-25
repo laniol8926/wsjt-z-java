@@ -3846,6 +3846,31 @@ specific new wiring connecting them has only been verified by code
 review, not an actual live trigger. Needs a real on-device check (with
 either a cooperative test transmission or further instrumentation) next.
 
+### Main-screen layout: Call/Grid/F-H row moved to match the real app's grouping
+
+Comparing a real desktop screenshot against a current-state Android
+screenshot side by side (the user's own direct instruction: "the linux
+version png is where the android main ui should be") surfaced a real
+layout mismatch, independent of Phase 6/7's own work: the real app
+groups Call/Grid/F-H and the Auto CQ/Auto Call/Hold Tx Freq/Tx even-1st
+row together, positioned right above the action-button row (CQ
+only/Log QSO/Stop/.../Mini) -- *after* the Tx1-6 tabs, not before. This
+port had both of those blocks positioned *before* Tx1-6 instead (top of
+the layout, right under the decode panes). Fixed in both
+`res/layout/activity_main.xml` (portrait) and
+`res/layout-land/activity_main.xml` (landscape): the DX Call/Grid/F-H
+row and the Auto CQ row both moved to just after `qso_tabs`/
+`wspr_controls`, right before `bottom_button_row`. The Pwr (signal
+meter) row stays where it was, next to Tx1-6, matching the real app's
+own `signal_meter_widget` placement. No id/logic changes -- a pure
+reorder of existing blocks, so `MainActivity.java`'s view bindings are
+unaffected.
+
+**Not live-verified**: the test device remained unreachable (still
+charging/powered off from the prior 5% battery event) through this
+fix. Builds clean (`./gradlew :app:assembleDebug`); needs a real
+on-device screenshot comparison against `linux-main.png` next.
+
 ## Building
 
 ```
