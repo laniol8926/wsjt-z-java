@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Real app's dense desktop control sizing (Qt Fusion/Windows-style): small fonts, thin
+     single-line controls, not Android's 14sp/48dp touch-target defaults. Referenced from
+     themes.xml's Compact* styles, applied app-wide via theme attributes (buttonStyle/
+     checkboxStyle/radioButtonStyle/editTextStyle/spinnerStyle/materialButtonStyle) so every
+     Button/CheckBox/RadioButton/EditText/Spinner - XML-declared or Java-created - picks these
+     up without per-widget edits. Confirmed live: landscape's Tx1-6 grid and DX Call/Auto CQ
+     rows didn't fit their allotted space at Material's default control sizing and visually
+     overlapped; this is the fix. -->
+<resources>
+    <dimen name="compact_text_size">12sp</dimen>
+    <dimen name="compact_control_min_height">32dp</dimen>
+</resources>

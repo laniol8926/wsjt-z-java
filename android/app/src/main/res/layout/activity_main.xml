@@ -113,6 +113,59 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
+        <!-- Auto CQ / Auto Call / Hold Tx Freq / Tx even-1st (real app:
+             cbAutoCQ/cbAutoCall/cbHoldTxFreq/txFirstCheckBox). Confirmed via
+             linux-main.png: this row sits directly under Band Activity's own
+             OOB-dropdown/freq-box row, not under Rx Frequency/Tx1-6 - it's
+             the landscape layout's LEFT column, grouped with Band Activity,
+             while DX Call/Grid/F-H (below, after Tx1-6) is the RIGHT
+             column's own closing row, grouped with Rx Frequency. Auto CQ
+             and Auto Call are mutually exclusive, same as the real app's own
+             on_cbAutoCQ_toggled/on_cbAutoCall_toggled. See MainActivity's
+             setUpAutomationRow() for the real, deliberately scoped-down
+             subset implemented here: the real app's full auto-sequencer
+             (PSK-spotted priority, pileup filtering, multi-step QSO
+             auto-advance) is well beyond this port. -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:scrollbars="none">
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp">
+
+                <CheckBox
+                    android:id="@+id/cbAutoCq"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Auto CQ" />
+
+                <CheckBox
+                    android:id="@+id/cbAutoCall"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Auto Call" />
+
+                <CheckBox
+                    android:id="@+id/cbHoldTxFreq"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Hold Tx Freq" />
+
+                <CheckBox
+                    android:id="@+id/cbTxFirst"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:text="Tx even/1st" />
+            </LinearLayout>
+        </HorizontalScrollView>
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -169,11 +222,11 @@
     <include layout="@layout/qso_tabs" />
     <include layout="@layout/wspr_controls" />
 
-    <!-- Call/Grid/F-H and the Auto CQ row (below): real app groups both right
-         above the action-button row, after Tx1-6, not above it, as this
-         port's two blocks used to sit. -->
-
-    <!-- DX Call (real app: ui->dxCallEntry): the other station's callsign,
+    <!-- DX Call (real app: ui->dxCallEntry): confirmed via linux-main.png,
+         this row sits directly under Rx Frequency's own Tx1-6/tabs area
+         (wspr_controls, just above), as the RIGHT column's closing row -
+         see the Auto CQ row's comment above for the LEFT column's own
+         closing row. The other station's callsign,
          substituted into the Tx2-6 templates' "CALL" placeholder. Set by
          tapping a Band Activity line (this port's touch equivalent of the
          real app's double-click-to-select), or typed directly. -->
@@ -221,54 +274,6 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp" />
     </LinearLayout>
-
-    <!-- Auto CQ / Auto Call / Hold Tx Freq / Tx even-1st (real app:
-         cbAutoCQ/cbAutoCall/cbHoldTxFreq/txFirstCheckBox, a row right next
-         to the QSO controls grid). Auto CQ and Auto Call are mutually
-         exclusive, same as the real app's own on_cbAutoCQ_toggled/
-         on_cbAutoCall_toggled. See MainActivity's setUpAutomationRow() for
-         the real, deliberately scoped-down subset implemented here: the
-         real app's full auto-sequencer (PSK-spotted priority, pileup
-         filtering, multi-step QSO auto-advance) is well beyond this port. -->
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:scrollbars="none">
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp">
-
-            <CheckBox
-                android:id="@+id/cbAutoCq"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Auto CQ" />
-
-            <CheckBox
-                android:id="@+id/cbAutoCall"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="Auto Call" />
-
-            <CheckBox
-                android:id="@+id/cbHoldTxFreq"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="Hold Tx Freq" />
-
-            <CheckBox
-                android:id="@+id/cbTxFirst"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="Tx even/1st" />
-        </LinearLayout>
-    </HorizontalScrollView>
 
     <include layout="@layout/bottom_button_row" />
     <include layout="@layout/status_bar" />

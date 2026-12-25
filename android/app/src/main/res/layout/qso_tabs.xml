@@ -21,9 +21,16 @@
         android:background="#F0F0F0"
         app:tabMode="scrollable"
         app:tabIndicatorColor="#404040"
+        app:tabIndicatorHeight="2dp"
         app:tabSelectedTextColor="#000000"
         app:tabTextColor="#606060"
-        app:tabRippleColor="#C0C0C0">
+        app:tabRippleColor="#C0C0C0"
+        app:tabTextAppearance="@style/CompactTabText"
+        app:tabPaddingTop="2dp"
+        app:tabPaddingBottom="2dp"
+        app:tabPaddingStart="8dp"
+        app:tabPaddingEnd="8dp"
+        app:tabMinWidth="0dp">
         <com.google.android.material.tabs.TabItem
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

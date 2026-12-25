@@ -8,16 +8,21 @@
      any actual rows (confirmed on-device: just empty headers). The real
      desktop app's own window puts Band Activity and Rx Frequency side
      by side as two columns (decodes_splitter), each with its own
-     controls stacked directly underneath it: Band dropdown/freq box
-     under Band Activity, the QSO-controls tab strip/Tx1-6 grid under
-     Rx Frequency. Landscape's aspect ratio is the one phone orientation
-     close enough to that desktop window to use the same two-column
-     split, so it does now (an earlier version of this layout put Band
-     Activity and Rx Frequency in one stacked left column with Tx1-6 in
-     a separate right column - that put Rx Frequency and its own
-     controls in the wrong place relative to each other, so it's gone).
-     Same view ids as the portrait layout throughout - MainActivity
-     doesn't need to know which one is active. -->
+     controls stacked directly underneath it: confirmed via linux-main.png,
+     the Band dropdown/freq box AND the Auto CQ/Auto Call/Hold Tx Freq/Tx
+     even-1st row both sit under Band Activity (the LEFT column), while
+     the QSO-controls tab strip/Tx1-6 grid AND the DX Call/Grid/F-H row
+     both sit under Rx Frequency (the RIGHT column) - the two checkbox/
+     entry rows are not one combined full-width block below both columns,
+     they belong to different columns entirely. Landscape's aspect ratio
+     is the one phone orientation close enough to that desktop window to
+     use the same two-column split, so it does now (earlier versions of
+     this layout got this wrong twice: first by stacking Band Activity and
+     Rx Frequency in one left column with Tx1-6 in an unrelated right
+     column, then by fixing that but leaving Auto CQ/DX Call as one
+     full-width row below both columns instead of splitting each into its
+     own column). Same view ids as the portrait layout throughout -
+     MainActivity doesn't need to know which one is active. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -33,7 +38,8 @@
         android:orientation="horizontal">
 
         <!-- Left column: Band Activity plus the controls the real app
-             puts directly under it (Band dropdown/freq box, RF Pwr). -->
+             puts directly under it (Band dropdown/freq box, RF Pwr,
+             Auto CQ row). -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="match_parent"
@@ -117,11 +123,54 @@
                     android:gravity="end"
                     android:textSize="12sp" />
             </LinearLayout>
+
+            <!-- Auto CQ / Auto Call / Hold Tx Freq / Tx even-1st: see
+                 portrait layout's comment (same row, same LEFT-column
+                 grouping there since portrait has only one column). -->
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:scrollbars="none">
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="4dp">
+
+                    <CheckBox
+                        android:id="@+id/cbAutoCq"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Auto CQ" />
+
+                    <CheckBox
+                        android:id="@+id/cbAutoCall"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="Auto Call" />
+
+                    <CheckBox
+                        android:id="@+id/cbHoldTxFreq"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="Hold Tx Freq" />
+
+                    <CheckBox
+                        android:id="@+id/cbTxFirst"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="Tx even/1st" />
+                </LinearLayout>
+            </HorizontalScrollView>
         </LinearLayout>
 
         <!-- Right column: Rx Frequency plus the controls the real app
              puts directly under it (Pwr meter, the QSO-controls tab
-             strip, Tx1-6). -->
+             strip, Tx1-6, the DX Call/Grid/F-H row). -->
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="match_parent"
@@ -183,110 +232,66 @@
 
             <include layout="@layout/qso_tabs" />
             <include layout="@layout/wspr_controls" />
+
+            <!-- DX Call (real app: ui->dxCallEntry): see portrait layout's
+                 comment. Wrapped in a HorizontalScrollView here (landscape
+                 only): even in this column's share of the window, "DX
+                 Call"/"Grid"'s labels plus the F/H spinner's wrap_content
+                 width can leave 0dp/weight=1 EditTexts too little room.
+                 Confirmed live via uiautomator dump in an earlier version
+                 of this layout, dxCallEditText measured only 3px wide
+                 despite holding the correct text. A HorizontalScrollView
+                 with fixed-width EditTexts avoids the weight-starvation
+                 entirely: each field gets a real, usable width, and the
+                 row scrolls instead of squeezing. -->
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:scrollbars="none">
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal"
+                    android:paddingStart="4dp"
+                    android:paddingEnd="4dp"
+                    android:gravity="center_vertical">
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="DX Call" />
+                    <EditText
+                        android:id="@+id/dxCallEditText"
+                        android:layout_width="90dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:inputType="textCapCharacters"
+                        android:fontFamily="monospace"
+                        android:maxLines="1" />
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="Grid" />
+                    <EditText
+                        android:id="@+id/dxGridEditText"
+                        android:layout_width="70dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:inputType="textCapCharacters"
+                        android:fontFamily="monospace"
+                        android:maxLines="1" />
+                    <!-- Real app: cb_specialMode (F/H: None/Fox/Hound): a 3-way shortcut sharing
+                         StationSettings.specialOp with Settings > Advanced's full radio group; see
+                         MainActivity#setUpSpecialModeSpinner. -->
+                    <Spinner
+                        android:id="@+id/specialModeSpinner"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp" />
+                </LinearLayout>
+            </HorizontalScrollView>
         </LinearLayout>
     </LinearLayout>
-
-    <!-- Call/Grid/F-H and the Auto CQ row (below): real app groups both
-         below the two decode columns, spanning the full window width,
-         right above the action-button row. -->
-
-    <!-- DX Call (real app: ui->dxCallEntry): see portrait layout's comment.
-         Wrapped in a HorizontalScrollView here (landscape only): even at
-         full window width, "DX Call"/"Grid"'s labels plus the F/H
-         spinner's wrap_content width can leave 0dp/weight=1 EditTexts too
-         little room in landscape's shorter window. Confirmed live via
-         uiautomator dump in an earlier version of this layout,
-         dxCallEditText measured only 3px wide despite holding the correct
-         text. A HorizontalScrollView with fixed-width EditTexts avoids the
-         weight-starvation entirely: each field gets a real, usable width,
-         and the row scrolls instead of squeezing. -->
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:scrollbars="none">
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp"
-            android:gravity="center_vertical">
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="DX Call" />
-            <EditText
-                android:id="@+id/dxCallEditText"
-                android:layout_width="90dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:inputType="textCapCharacters"
-                android:fontFamily="monospace"
-                android:maxLines="1" />
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="Grid" />
-            <EditText
-                android:id="@+id/dxGridEditText"
-                android:layout_width="70dp"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:inputType="textCapCharacters"
-                android:fontFamily="monospace"
-                android:maxLines="1" />
-            <!-- Real app: cb_specialMode (F/H: None/Fox/Hound): a 3-way shortcut sharing
-                 StationSettings.specialOp with Settings > Advanced's full radio group; see
-                 MainActivity#setUpSpecialModeSpinner. -->
-            <Spinner
-                android:id="@+id/specialModeSpinner"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp" />
-        </LinearLayout>
-    </HorizontalScrollView>
-
-    <!-- Auto CQ / Auto Call / Hold Tx Freq / Tx even-1st: see portrait layout's comment. -->
-    <HorizontalScrollView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:scrollbars="none">
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp">
-
-            <CheckBox
-                android:id="@+id/cbAutoCq"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="Auto CQ" />
-
-            <CheckBox
-                android:id="@+id/cbAutoCall"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="Auto Call" />
-
-            <CheckBox
-                android:id="@+id/cbHoldTxFreq"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="Hold Tx Freq" />
-
-            <CheckBox
-                android:id="@+id/cbTxFirst"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:text="Tx even/1st" />
-        </LinearLayout>
-    </HorizontalScrollView>
 
     <!-- Bottom control row: same full-width horizontal-scroll strip as
          portrait, spanning both columns above. -->

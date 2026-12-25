@@ -3974,6 +3974,89 @@ Rx Frequency as two side-by-side panes at the top (matching
 portrait screenshot confirms that orientation is unaffected. No
 crashes in logcat.
 
+### DX Call/Grid/F-H and Auto CQ: each belongs to a different column, not one combined row
+
+A closer pixel-level look at `linux-main.png` (prompted by "DX
+Call/Grid/F/H:None is in the wrong place") found the previous fix
+above had the right idea but the wrong grouping: the real app doesn't
+put Call/Grid/F-H and Auto CQ/Auto Call/Hold Tx Freq/Tx even-1st
+together as one combined block below both decode columns. Each row
+belongs to a *different* column: Auto CQ's row sits directly under
+Band Activity's own OOB-dropdown/freq-box row (the LEFT column), and
+Call/Grid/F-H sits directly under Rx Frequency's own Tx1-6/tabs area
+(the RIGHT column). They end up side by side at the same height, not
+stacked as one unit.
+
+Fixed in both layouts: landscape now appends the Auto CQ row to the
+left column (after RF Pwr) and the DX Call/Grid/F-H row to the right
+column (after `wspr_controls`), instead of both spanning full width
+below the two-column split. Portrait (one column, so both rows end up
+in the same stack either way) reorders them to match: Auto CQ moves up
+to right after RF Pwr/before the Rx Frequency panel (Band Activity's
+own closing row), and DX Call/Grid/F-H stays after `wspr_controls` at
+the end (Rx Frequency's own closing row) -- the two were swapped
+before.
+
+**Verified live**: `grep -c` on each row's checkbox/EditText ids
+confirms exactly one of each (no duplicates from the move) in both
+layout files, and screenshots in both orientations confirm the new
+grouping.
+
+### Landscape: default Material control sizing didn't fit the window, and visibly overlapped
+
+Moving DX Call/Grid/F-H into the Rx Frequency column above (previous
+fix) surfaced a worse problem, confirmed by the user: "fonts are too
+large, display does not fit in landscape window." `uiautomator dump`
+bounds showed the Tx1-6 tab content (`qsoStandardPage`) left with only
+48px (about 23dp) of its column's height after the TabLayout strip
+above it -- not enough even for one Tx row -- and that row's text was
+visibly bleeding into the DX Call row below it on screen. Root cause:
+every control in this app (TabLayout, Button, CheckBox, RadioButton,
+EditText, Spinner) was still sized to Material's default touch-target
+minimums (~48dp tall, 14sp+ text) -- a sensible default for a handful
+of buttons per screen, not for cramming a 9-tab strip, a 6-row Tx
+macro grid, and two more control rows into landscape's short window,
+the way the real app's dense, small-font Qt widgets do.
+
+Fixed with a new `dimens.xml` (`compact_text_size` 12sp,
+`compact_control_min_height` 32dp) and a set of `Compact*` styles in
+`themes.xml`, wired in app-wide via theme attributes so every affected
+widget picks them up automatically, no per-layout-file edits needed:
+`android:buttonStyle`/`android:checkboxStyle`/`android:radioButtonStyle`/
+`android:editTextStyle`/`android:spinnerStyle`, **each set twice** --
+once with the `android:` prefix and once without. Both were needed:
+AppCompat replaces XML-declared widgets with `AppCompat*` equivalents
+at inflate time, and empirically some of those (`AppCompatEditText`,
+`AppCompatSpinner`) only honored the non-prefixed attribute while
+others (`AppCompatCheckBox`, `AppCompatRadioButton`) honored the
+prefixed one -- confirmed live by bisecting which controls shrank and
+which didn't after the first attempt. `buildTxMacroRows()`'s
+Java-created `RadioButton`/`EditText`/`Button` (Tx1-6, not XML) aren't
+run through that AppCompat replacement at all, so they only ever read
+the `android:`-prefixed attribute -- another reason both forms are
+set. `qso_tabs.xml`'s `TabLayout` additionally gets a new
+`CompactTabText` style via `app:tabTextAppearance` plus tighter
+`app:tabPadding*`/`app:tabMinWidth="0dp"`, shrinking its text and width
+(its overall row height floor turned out to be fixed regardless, see
+below).
+
+**Verified live**: `uiautomator dump` confirms `cbTxFirst` (Auto CQ
+row, left column) now ends at the exact same x-coordinate the DX Call
+row (right column) begins -- adjacent, not overlapping, matching
+`linux-main.png`'s own side-by-side grouping at that height. The Tx1
+row that previously bled into DX Call's space now renders fully inside
+its own allotted area in both orientations; portrait's Tx1-6 area still
+only fits about 1.25 rows before clipping, but that's the pre-existing
+"scrolls internally for whatever doesn't fit" design already documented
+above, confirmed via bounds (no overlap, just a ScrollView correctly
+clipping at its own edge) rather than a new bug. No crashes in logcat.
+One known remaining gap, not fixed here: Material's `TabLayout` tab
+strip has a built-in minimum row height that padding/text-size
+reduction alone didn't shrink past roughly 44dp -- a further fix would
+need a fully custom tab item layout instead of `TabItem`/
+`tabTextAppearance`, left for later since the strip now fits
+comfortably alongside everything below it.
+
 ## Building
 
 ```

@@ -20,6 +20,25 @@
         <item name="android:textColorPrimary">#000000</item>
         <item name="android:textColorSecondary">#404040</item>
         <item name="materialButtonStyle">@style/QtFlatButton</item>
+        <!-- Both the platform (android:xxxStyle) AND the AppCompat (xxxStyle, no prefix)
+             versions of each default-style attribute: XML-declared widgets get auto-replaced
+             with their AppCompat* counterparts at inflate time (AppCompatEditText etc.), which
+             read the AppCompat-namespaced attribute first and don't reliably fall back to the
+             platform one - confirmed live, android:editTextStyle alone left DX Call/Grid's
+             EditTexts at their full default height while CheckBox/RadioButton (which do fall
+             back) shrank correctly. Java-created widgets (buildTxMacroRows()'s plain
+             `new Button/RadioButton/EditText(this)`) aren't run through that replacement, so
+             they only ever read the platform attribute - both are set so either path works. -->
+        <item name="android:buttonStyle">@style/CompactButton</item>
+        <item name="buttonStyle">@style/CompactButton</item>
+        <item name="android:checkboxStyle">@style/CompactCheckBox</item>
+        <item name="checkboxStyle">@style/CompactCheckBox</item>
+        <item name="android:radioButtonStyle">@style/CompactRadioButton</item>
+        <item name="radioButtonStyle">@style/CompactRadioButton</item>
+        <item name="android:editTextStyle">@style/CompactEditText</item>
+        <item name="editTextStyle">@style/CompactEditText</item>
+        <item name="android:spinnerStyle">@style/CompactSpinner</item>
+        <item name="spinnerStyle">@style/CompactSpinner</item>
     </style>
 
     <!-- Real app's QPushButton: flat, light gray, thin dark-gray border, square corners,
@@ -28,11 +47,17 @@
          Lookup, Add, and Settings/dialog OK-Cancel-style buttons) via the theme's
          materialButtonStyle above; the already-real-colored ToggleButtons (Monitor/Enable Tx/
          Tune/Best S+P) keep their own toggle_red_when_checked/toggle_green_when_checked
-         drawables untouched, those already match the real app's QSS checked-state colors. -->
+         drawables untouched, those already match the real app's QSS checked-state colors.
+         Also shrunk to the real app's dense desktop control sizing (see the Compact* styles
+         below): Material's 48dp/88dp default button min-height/min-width is a touch-target
+         rule for a handful of buttons per screen, not for a 14-button dense control row -
+         confirmed live, it was the main reason landscape's Tx1-6 grid and DX Call/Auto CQ
+         rows didn't fit their allotted space and visually overlapped. -->
     <style name="QtFlatButton" parent="Widget.MaterialComponents.Button">
         <item name="backgroundTint">#E0E0E0</item>
         <item name="android:textColor">#000000</item>
         <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">@dimen/compact_text_size</item>
         <item name="cornerRadius">3dp</item>
         <item name="elevation">0dp</item>
         <item name="strokeColor">#999999</item>
@@ -40,6 +65,72 @@
         <item name="android:letterSpacing">0</item>
         <item name="android:insetTop">2dp</item>
         <item name="android:insetBottom">2dp</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">@dimen/compact_control_min_height</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">8dp</item>
+    </style>
+
+    <!-- Plain (non-Material) Button: used by buildTxMacroRows()'s Java-created "Tx1".."Tx6"
+         send buttons (android:buttonStyle, not materialButtonStyle - a plain `new Button(this)`
+         isn't a MaterialButton, so it doesn't pick up QtFlatButton above). Classic Button
+         attributes only (no cornerRadius/strokeColor, those are MaterialButton-only). -->
+    <style name="CompactButton" parent="Widget.AppCompat.Button">
+        <item name="android:textColor">#000000</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">@dimen/compact_text_size</item>
+        <item name="android:minWidth">0dp</item>
+        <item name="android:minHeight">@dimen/compact_control_min_height</item>
+        <item name="android:paddingStart">8dp</item>
+        <item name="android:paddingEnd">8dp</item>
+        <item name="android:paddingTop">2dp</item>
+        <item name="android:paddingBottom">2dp</item>
+    </style>
+
+    <!-- Real app's QCheckBox: a small box + plain-size label, not Android's 48dp touch-target
+         default. Used by every CheckBox app-wide via the theme's checkboxStyle above (Auto CQ/
+         Auto Call/Hold Tx Freq/Tx even-1st, the bottom button row's CQ only/Pounce/Menus/Mini/
+         Filtering, every Settings/dialog checkbox). -->
+    <style name="CompactCheckBox" parent="Widget.AppCompat.CompoundButton.CheckBox">
+        <item name="android:textSize">@dimen/compact_text_size</item>
+        <item name="android:minHeight">@dimen/compact_control_min_height</item>
+        <item name="android:paddingStart">4dp</item>
+    </style>
+
+    <!-- Real app's Tx1-6 selector radio buttons (txrb1..txrb6): same compaction as CheckBox
+         above, used app-wide via the theme's radioButtonStyle, including buildTxMacroRows()'s
+         Java-created RadioButtons (new RadioButton(this) resolves android:radioButtonStyle
+         from the theme automatically, same as any XML-declared one would). -->
+    <style name="CompactRadioButton" parent="Widget.AppCompat.CompoundButton.RadioButton">
+        <item name="android:textSize">@dimen/compact_text_size</item>
+        <item name="android:minHeight">@dimen/compact_control_min_height</item>
+        <item name="android:paddingStart">4dp</item>
+    </style>
+
+    <!-- Real app's QLineEdit: a thin single-line box, not Android's tall default EditText.
+         Used app-wide via the theme's editTextStyle, including buildTxMacroRows()'s
+         Java-created Tx1-6 message EditTexts. -->
+    <style name="CompactEditText" parent="Widget.AppCompat.EditText">
+        <item name="android:textSize">@dimen/compact_text_size</item>
+        <item name="android:minHeight">@dimen/compact_control_min_height</item>
+        <item name="android:paddingTop">2dp</item>
+        <item name="android:paddingBottom">2dp</item>
+    </style>
+
+    <!-- Real app's QComboBox (band/mode/F-H dropdowns): a thin single-line box. Used app-wide
+         via the theme's spinnerStyle. The dropdown popup's own item text size comes from
+         whatever layout each Spinner's adapter uses, not this style - out of scope here. -->
+    <style name="CompactSpinner" parent="Widget.AppCompat.Spinner">
+        <item name="android:minHeight">@dimen/compact_control_min_height</item>
+        <item name="android:paddingTop">2dp</item>
+        <item name="android:paddingBottom">2dp</item>
+    </style>
+
+    <!-- Real app's L_tabWidget tab strip: a thin row of plain-size text labels, not Material's
+         48dp-tall tab default. Used by qso_tabs.xml's TabLayout via app:tabTextAppearance. -->
+    <style name="CompactTabText" parent="TextAppearance.Design.Tab">
+        <item name="android:textSize">@dimen/compact_text_size</item>
+        <item name="textAllCaps">false</item>
     </style>
 
     <!-- Real mainwindow.ui's menu bar labels (File/View/Mode/...): plain black-on-grey like a
