@@ -3725,6 +3725,54 @@ then showed 0 QSOs; switched Special operating activity back to None
 and confirmed the status bar reverted to plain "FT8". No crashes
 throughout.
 
+### Phase 6 continued -- real signal-report tracking for Tx3/Tx4 (and Log QSO's RST fields)
+
+Scoping Phase 7 (Fox/Hound) surfaced a gap underneath it: this port's
+Tx1-6 macro system had never tracked a live signal-report exchange at
+all. Tx3's "+18" and Tx4's "R+18" were hardcoded literals, not computed
+from anything, and Log QSO's RST Sent/Rcvd fields always opened blank
+("report in comments" was dead code as a result -- it concatenated two
+values that were always ""). Asked how to proceed given Fox/Hound's own
+core mechanic (replying with a real measured report) can't be built
+honestly on top of a fake one; the answer was to build real tracking
+first, as its own piece of work, before Hound mode.
+
+- Standard WSJT-X exchange convention (confirmed against real
+  `mainwindow.cpp`/`logqso.cpp` behavior): a report message's number is
+  always the *sender's own* measurement of the station they're
+  replying to, never a copy of a value they received -- so Tx3
+  ("CALL MYCALL +nn") and Tx4 ("CALL MYCALL Rnn") both carry the exact
+  same computed value, just with/without the R prefix. This meant only
+  one new tracked value was needed for the Tx macros, not two.
+- `currentRptSent`/`currentRptRcvd`: new per-exchange state, reset
+  whenever DX Call changes (a fresh station needs a fresh exchange) and
+  after a QSO is logged. `maybeTrackExchangeReport(decode)`, a new
+  handler in the same `maybeX(decode)` chain as `maybeAutoCall`/
+  `maybePounce` etc., runs on every decode: any time the decode's other
+  callsign matches DX Call, `currentRptSent` is recomputed from that
+  decode's own SNR (`formatReport`: signed 2-digit, e.g. "+05"/"-13",
+  the real app's own format); if that same decode is also addressed to
+  us and carries its own report token, `currentRptRcvd` is parsed from
+  it (stripping a leading "R", which only means "roger" and isn't part
+  of the logged value).
+- `TX_TEMPLATES`'s Tx3/Tx4 entries switched from the literal "+18"/
+  "R+18" to "RPT"/"RRPT" tokens, substituted in `refreshTxMacroText`
+  the same way "MYCALL"/"GRID"/"CALL" already were -- falling back to
+  "+18"/"R+18" display only until a real value exists, same role those
+  three placeholders already played.
+- Log QSO's RST Sent/Rcvd fields now open pre-filled from this same
+  state (matching the real app's own `on_logQSOButton_clicked`
+  auto-fill), still editable in case the operator needs to correct it
+  -- and "report in comments" is now real rather than always-empty.
+
+**Verified live** against real decode traffic: tapped-to-track a
+repeatedly-CQing station (K3SBP), waited for the next decode cycle, and
+confirmed Tx3 updated from the "+18" placeholder to a real computed
+value ("K3SBP AI5II -01"), Tx4 to the R-prefixed version ("K3SBP AI5II
+R-01"), and Log QSO's Rpt Sent field opened pre-filled with the same
+value ("-08" on a later cycle) with Rpt Rcvd correctly still blank
+(this station never decoded addressed to us). No crashes throughout.
+
 ## Building
 
 ```

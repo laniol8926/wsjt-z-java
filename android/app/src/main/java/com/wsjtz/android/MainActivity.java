@@ -92,10 +92,11 @@ public final class MainActivity extends AppCompatActivity {
     // station's own call+grid in refreshTxMacroText(). Tx1 (CQ) never
     // references the DX call -- a CQ call is from and about MYCALL only.
     private static final String[] TX_TEMPLATES = {
-        "CQ MYCALL GRID", "CALL MYCALL GRID", "CALL MYCALL +18", "CALL MYCALL R+18",
+        "CQ MYCALL GRID", "CALL MYCALL GRID", "CALL MYCALL RPT", "CALL MYCALL RRPT",
         "CALL MYCALL RRR", "CALL MYCALL 73"
     };
     private static final Pattern GRID_TOKEN = Pattern.compile("^[A-Ra-r]{2}[0-9]{2}([A-Xa-x]{2})?$");
+    private static final Pattern REPORT_TOKEN = Pattern.compile("^R?[+-]\\d{2}$");
 
     /** Settings/Colors' per-row background color, honoring a user override or else the category's own default; null means "no color" (explicit None, or an un-set LoTW-style default). */
     private Integer categoryBg(HighlightCategories.Category category) {
@@ -141,6 +142,11 @@ public final class MainActivity extends AppCompatActivity {
     private ToggleButton pbBestSP;
     private EditText dxCallEditText;
     private EditText dxGridEditText;
+    // Real app's m_rptSent/m_rptRcvd: the live exchange-report state Tx3/Tx4's macro text and Log
+    // QSO's RST fields both read from -- "" until a decode of the current DX Call supplies a value,
+    // reset whenever DX Call itself changes (a fresh station means a fresh exchange).
+    private String currentRptSent = "";
+    private String currentRptRcvd = "";
     private View callInfoPanel;
     private EditText ciDxCall;
     private TextView ciDxcc;
@@ -368,6 +374,10 @@ public final class MainActivity extends AppCompatActivity {
             @Override
             public void afterTextChanged(Editable s) {
                 StationSettings.setDxCall(MainActivity.this, s.toString());
+                // A new DX Call means a fresh exchange -- the old report values would otherwise
+                // keep showing in Tx3/Tx4 against a station they were never actually measured from.
+                currentRptSent = "";
+                currentRptRcvd = "";
                 refreshTxMacroText();
                 renderBandActivity();
                 updateCallInfo(s.toString(), dxGridEditText.getText().toString());
@@ -1000,12 +1010,15 @@ public final class MainActivity extends AppCompatActivity {
         txPowerInput.setText(retainTxPower.isChecked() ? StationSettings.logQsoTxPower(this) : "");
 
         retainComments.setChecked(StationSettings.logQsoRetainComments(this));
-        String rstSentNow = "";
-        String rstRcvdNow = "";
+        // Real app's on_logQSOButton_clicked: auto-fills RST Sent/Rcvd from the live exchange
+        // (m_rptSent/m_rptRcvd) tracked by maybeTrackExchangeReport -- still editable here, same as
+        // the real dialog, in case the operator needs to correct it.
+        rstSentInput.setText(currentRptSent);
+        rstRcvdInput.setText(currentRptRcvd);
         if (StationSettings.reportInComments(this)) {
             String t = currentMode;
-            if (!rstSentNow.isEmpty()) t += "  Sent: " + rstSentNow;
-            if (!rstRcvdNow.isEmpty()) t += "  Rcvd: " + rstRcvdNow;
+            if (!currentRptSent.isEmpty()) t += "  Sent: " + currentRptSent;
+            if (!currentRptRcvd.isEmpty()) t += "  Rcvd: " + currentRptRcvd;
             commentsInput.setText(t);
         } else {
             commentsInput.setText(retainComments.isChecked() ? StationSettings.logQsoComments(this) : "");
@@ -1125,6 +1138,11 @@ public final class MainActivity extends AppCompatActivity {
                     refreshWorkedIndex();
                     renderBandActivity();
                     Toast.makeText(this, "Logged " + call, Toast.LENGTH_SHORT).show();
+                    // A logged QSO is a finished exchange -- clear the tracked report so Tx3/Tx4
+                    // don't keep showing this call's old values if the operator starts a new one.
+                    currentRptSent = "";
+                    currentRptRcvd = "";
+                    refreshTxMacroText();
                     dialog.dismiss();
         }));
         dialog.show();
@@ -1222,13 +1240,19 @@ public final class MainActivity extends AppCompatActivity {
         String callText = call.isEmpty() ? "MYCALL" : call;
         String gridText = grid.isEmpty() ? "GRID" : grid;
         String dxCallText = dxCall.isEmpty() ? "CALL" : dxCall;
+        // "+18" is only a placeholder for whenever no real report has been measured yet (same
+        // role "MYCALL"/"GRID"/"CALL" play above) -- see maybeTrackExchangeReport for the real value.
+        String rptText = currentRptSent.isEmpty() ? "+18" : currentRptSent;
+        String rrptText = "R" + rptText;
         boolean sendRr73 = StationSettings.sendRr73(this);
         for (int i = 0; i < txMacroEditTexts.size(); i++) {
             String template = (i == 4 && sendRr73) ? TX_TEMPLATES[i].replace("RRR", "RR73") : TX_TEMPLATES[i];
             String text = template
                     .replaceAll("\\bMYCALL\\b", callText)
                     .replaceAll("\\bGRID\\b", gridText)
-                    .replaceAll("\\bCALL\\b", dxCallText);
+                    .replaceAll("\\bCALL\\b", dxCallText)
+                    .replaceAll("\\bRRPT\\b", rrptText)
+                    .replaceAll("\\bRPT\\b", rptText);
             txMacroEditTexts.get(i).setText(text);
         }
     }
@@ -1270,6 +1294,7 @@ public final class MainActivity extends AppCompatActivity {
         }
         runOnUiThread(() -> {
             bandActivityDecodes.add(decode);
+            maybeTrackExchangeReport(decode);
             maybePounce(decode);
             maybeForceCallFirst(decode);
             maybeAutoCall(decode);
@@ -1280,6 +1305,52 @@ public final class MainActivity extends AppCompatActivity {
             statusDate.setText(new java.text.SimpleDateFormat("yyyy-MMM-dd", Locale.US)
                     .format(new java.util.Date()));
         });
+    }
+
+    /**
+     * Real app's m_rptSent/m_rptRcvd: continuously tracks the live signal-report exchange with
+     * whichever station is in DX Call, independent of Auto Call/Tx state -- runs on every decode,
+     * same as the real app's own always-on exchange tracking. {@code currentRptSent} is *our*
+     * measurement of the DX station (recomputed from {@code decode.snrDb} any time we decode them,
+     * whether their message is a CQ, a reply to someone else, or addressed to us -- the real
+     * app's own rptSent likewise updates from the best available signal, not just replies to us).
+     * {@code currentRptRcvd} is *their* measurement of us, which only a message actually addressed
+     * to us can supply, parsed from its own report token. Both feed Tx3/Tx4's macro text
+     * ({@link #refreshTxMacroText}) and Log QSO's RST Sent/Rcvd fields.
+     */
+    private void maybeTrackExchangeReport(SlotDecode decode) {
+        String dxCall = dxCallEditText.getText().toString().trim();
+        if (dxCall.isEmpty()) {
+            return;
+        }
+        String myCall = StationSettings.myCall(this);
+        String sender = extractCallsign(decode.message, myCall);
+        if (sender == null || !sender.equalsIgnoreCase(dxCall)) {
+            return;
+        }
+        currentRptSent = formatReport(decode.snrDb);
+        if (isForUs(decode.message, myCall)) {
+            String report = extractReport(decode.message);
+            if (report != null) {
+                currentRptRcvd = report.startsWith("R") ? report.substring(1) : report;
+            }
+        }
+        refreshTxMacroText();
+    }
+
+    /** Real app's signal-report format: signed, 2-digit, e.g. "+05"/"-13"/"+24". */
+    private static String formatReport(double snrDb) {
+        return String.format(Locale.US, "%+03d", Math.round(snrDb));
+    }
+
+    /** A standard report token, with or without the "R" (roger) prefix -- "RR73"/"73" don't match this (3 letters/digits, not a sign). */
+    private static String extractReport(String message) {
+        for (String token : message.split("\\s+")) {
+            if (REPORT_TOKEN.matcher(token).matches()) {
+                return token;
+            }
+        }
+        return null;
     }
 
     /**
