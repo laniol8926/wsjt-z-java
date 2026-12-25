@@ -1,6 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.WsjtzAndroid" parent="Theme.MaterialComponents.DayNight.NoActionBar" />
+    <!-- Real app: a plain native desktop (Qt Fusion/Windows-style) look: light gray chrome,
+         flat square buttons, black-on-white text, no purple/teal anywhere. Left at Material's
+         own stock purple/teal defaults, this was the single biggest "doesn't look like the
+         real app" gap: every unstyled widget (plain Button, RadioButton, CheckBox, EditText
+         focus underline, Spinner arrow, TabLayout indicator, the system status bar) inherits
+         Material Components' default purple primary / teal accent, which the real app has
+         nowhere. Every color/control-tint attribute the theme exposes is overridden here
+         instead of left at those defaults. -->
+    <style name="Theme.WsjtzAndroid" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">#D4D0C8</item>
+        <item name="colorPrimaryDark">#808080</item>
+        <item name="colorAccent">#404040</item>
+        <item name="colorControlNormal">#606060</item>
+        <item name="colorControlActivated">#000000</item>
+        <item name="colorControlHighlight">#C0C0C0</item>
+        <item name="colorSecondary">#404040</item>
+        <item name="android:windowBackground">#F0F0F0</item>
+        <item name="android:textColorPrimary">#000000</item>
+        <item name="android:textColorSecondary">#404040</item>
+        <item name="materialButtonStyle">@style/QtFlatButton</item>
+    </style>
+
+    <!-- Real app's QPushButton: flat, light gray, thin dark-gray border, square corners,
+         plain-case black text, not Material's filled purple, all-caps, elevated pill. Used
+         for every plain Button in this app (Log QSO, Stop, Erase, Clear Avg, Decode, Halt Tx,
+         Lookup, Add, and Settings/dialog OK-Cancel-style buttons) via the theme's
+         materialButtonStyle above; the already-real-colored ToggleButtons (Monitor/Enable Tx/
+         Tune/Best S+P) keep their own toggle_red_when_checked/toggle_green_when_checked
+         drawables untouched, those already match the real app's QSS checked-state colors. -->
+    <style name="QtFlatButton" parent="Widget.MaterialComponents.Button">
+        <item name="backgroundTint">#E0E0E0</item>
+        <item name="android:textColor">#000000</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="cornerRadius">3dp</item>
+        <item name="elevation">0dp</item>
+        <item name="strokeColor">#999999</item>
+        <item name="strokeWidth">1dp</item>
+        <item name="android:letterSpacing">0</item>
+        <item name="android:insetTop">2dp</item>
+        <item name="android:insetBottom">2dp</item>
+    </style>
 
     <!-- Real mainwindow.ui's menu bar labels (File/View/Mode/...): plain black-on-grey like a
          stock Qt/Linux menu bar, not Android's colored Material toolbar look. -->

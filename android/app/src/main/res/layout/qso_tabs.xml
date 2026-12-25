@@ -18,7 +18,12 @@
         android:id="@+id/qsoTabs"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        app:tabMode="scrollable">
+        android:background="#F0F0F0"
+        app:tabMode="scrollable"
+        app:tabIndicatorColor="#404040"
+        app:tabSelectedTextColor="#000000"
+        app:tabTextColor="#606060"
+        app:tabRippleColor="#C0C0C0">
         <com.google.android.material.tabs.TabItem
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

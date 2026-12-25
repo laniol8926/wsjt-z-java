@@ -3866,10 +3866,55 @@ own `signal_meter_widget` placement. No id/logic changes -- a pure
 reorder of existing blocks, so `MainActivity.java`'s view bindings are
 unaffected.
 
-**Not live-verified**: the test device remained unreachable (still
-charging/powered off from the prior 5% battery event) through this
-fix. Builds clean (`./gradlew :app:assembleDebug`); needs a real
-on-device screenshot comparison against `linux-main.png` next.
+**Verified live** once the test device reconnected (wireless debugging
+came back up on a new port after the earlier low-battery reboot):
+screenshots in both portrait and landscape now show Call/Grid/F-H and
+the Auto CQ row correctly positioned right after Tx1-6/TX1, matching
+`linux-main.png`'s own grouping.
+
+### Main screen: replaced the stock Material purple/teal theme with a native-desktop look
+
+Live-verifying the reorder above against a fresh screenshot surfaced
+the real, much bigger gap behind the user's "nowhere near the same UI
+as on Linux": `values/themes.xml` had never set a single color -- the
+app was inheriting `Theme.MaterialComponents.DayNight.NoActionBar`'s
+own stock purple-primary/teal-accent defaults untouched. That one gap
+explained most of the visual mismatch at a glance: every plain
+`Button` (Log QSO, Stop, Erase, Decode, Halt Tx, ...) rendered as a
+filled purple Material pill with elevation and all-caps text instead
+of the real app's flat gray `QPushButton`; the Tx1-6 radio selector
+rendered bright teal instead of a plain black circle; the "Standard"
+tab's text and indicator rendered purple instead of a plain dark-gray
+underline; even the phone's own system status bar was purple. The
+already-custom-styled pieces (the `toggle_red_when_checked`/
+`toggle_green_when_checked` drawables behind Monitor/Enable Tx/Tune/
+Best S+P, and `MenuBarLabel`'s plain black-on-grey menu row) were fine
+already -- they just got lost next to everything else still being
+Material's defaults.
+
+Fixed by overriding every color/control-tint attribute the theme
+exposes (`colorPrimary`/`colorPrimaryDark`/`colorAccent`/
+`colorControlNormal`/`colorControlActivated`/`colorControlHighlight`/
+`colorSecondary`, `android:windowBackground`,
+`android:textColorPrimary`/`Secondary`) with a neutral light-gray/
+black palette, plus a new `QtFlatButton` style (flat `#E0E0E0`
+background, black non-all-caps text, a thin gray stroke, no
+elevation) wired in via `materialButtonStyle` so every existing plain
+`Button` across every layout file re-skins automatically -- no
+per-layout changes needed. `qso_tabs.xml`'s `TabLayout` additionally
+gets explicit `app:tabIndicatorColor`/`tabSelectedTextColor`/
+`tabTextColor` for certainty rather than relying on theme inheritance
+alone.
+
+**Verified live**: a fresh install's screenshot now shows a plain
+light-gray/white app (matching `linux-main.png`'s palette) --
+flat gray bordered buttons with black text, a plain black Tx1-6 radio
+circle, a dark-gray (not purple) "Standard" tab indicator, and a
+neutral gray system status bar. The `F/H` Spinner's dropdown popup
+(screenshotted open) also renders plain white/black, no purple
+highlight. Monitor's green-when-checked state still renders correctly
+(that drawable was never part of the problem). No crashes in logcat
+across the whole session.
 
 ## Building
 
