@@ -3916,6 +3916,34 @@ highlight. Monitor's green-when-checked state still renders correctly
 (that drawable was never part of the problem). No crashes in logcat
 across the whole session.
 
+### Landscape: DX Call/Grid were rendering 3px wide
+
+Live-verifying the theme change above (via `uiautomator dump`, to read
+`dxCallEditText`'s actual text in landscape where it was never visibly
+readable even before today's changes) surfaced a second real,
+pre-existing bug: `dxCallEditText` measured only 3px wide
+(`bounds="[1129,394][1132,479]"`) despite holding the correct text
+("K3SBP") -- the two `0dp`/`layout_weight="1"` EditTexts in that row
+were left almost no space once "DX Call"/"Grid"'s labels and the F/H
+Spinner's own `wrap_content` width claimed theirs, in this landscape
+layout's narrower right-hand column. Portrait doesn't have this (the
+whole screen width is available there). This likely also explains part
+of the "ADB `input text` flakiness" quirk noted earlier in this
+project's own testing notes -- a 3px-wide tap target is unreliable to
+hit accurately even when the underlying field is correct.
+
+Fixed the same way this codebase already handles other tight rows
+(the Auto CQ row, the bottom button row): wrapped the DX Call/Grid/F-H
+row in a `HorizontalScrollView` and gave the two EditTexts fixed
+widths (90dp/70dp) instead of `0dp`/weight, so they can never collapse
+regardless of what else is in the row; the F/H Spinner scrolls off to
+the right if needed instead of starving the text fields.
+
+**Verified live**: `uiautomator dump` now shows `dxCallEditText` at
+169px wide and `dxGridEditText` at 81px wide (both holding their
+correct persisted text, "K3SBP"/"FN20"), and a screenshot confirms
+both are now clearly visible and legible. No crashes in logcat.
+
 ## Building
 
 ```
