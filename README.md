@@ -3944,6 +3944,36 @@ the right if needed instead of starving the text fields.
 correct persisted text, "K3SBP"/"FN20"), and a screenshot confirms
 both are now clearly visible and legible. No crashes in logcat.
 
+### Landscape: Rx Frequency was in the wrong place relative to Band Activity
+
+A follow-up look at `linux-main.png` against the landscape layout found
+another real structural mismatch, separate from the theme/width fixes
+above: the real app's `decodes_splitter` puts Band Activity and Rx
+Frequency **side by side as two columns**, each with its own controls
+stacked directly underneath it -- the Band dropdown/freq box under Band
+Activity, the QSO-controls tab strip and Tx1-6 grid under Rx Frequency.
+This port's landscape layout instead stacked Band Activity above Rx
+Frequency in one left column, and put the Tx1-6/tabs area in an
+unrelated third column to the right -- Rx Frequency ended up visually
+grouped with Band Activity instead of with its own controls, the
+opposite of the real app's grouping. Portrait doesn't have this bug:
+there's only one column there, so everything is already stacked in the
+right relative order (Band Activity + its controls, then Rx Frequency
++ its controls).
+
+Fixed by rebuilding the landscape layout as two real columns: left =
+Band Activity + `call_info_panel` + Band dropdown/freq row + RF Pwr
+row; right = Rx Frequency + Pwr meter row + Tx1-6 tabs
+(`qso_tabs`/`wspr_controls`). The DX Call/Grid/F-H row and the Auto CQ
+row move below both columns, spanning the full window width, same as
+before.
+
+**Verified live**: a landscape screenshot now shows Band Activity and
+Rx Frequency as two side-by-side panes at the top (matching
+`linux-main.png`), each with its own controls directly below it, and a
+portrait screenshot confirms that orientation is unaffected. No
+crashes in logcat.
+
 ## Building
 
 ```
