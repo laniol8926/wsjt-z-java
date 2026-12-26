@@ -14,11 +14,18 @@
         android:layout_height="wrap_content"
         android:text="Click OK to confirm the following QSO:" />
 
+    <!-- Real app's lab1: a persistent "Call" label above the field, unlike an EditText hint
+         which disappears once the call is filled in (confirmed live: the field read as a bare
+         unlabeled box as soon as it was pre-populated, same gap the other fields below avoid by
+         using a real TextView label instead of a hint). -->
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Call" />
     <EditText
         android:id="@+id/logQsoCall"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:hint="Call"
         android:inputType="textCapCharacters" />
 
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">

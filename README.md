@@ -4238,6 +4238,45 @@ live countdown was verified by code inspection only, not by live-arming
 Enable Tx, since that would key real Tx hardware in a session with no rig
 actually connected to abort against.
 
+### Log QSO dialog: illegible OK/Cancel buttons, vanishing Call label
+
+Continuing the UI walkthrough into the Log QSO dialog (`dialog_log_qso.xml`,
+wired up in `MainActivity.showLogQsoDialog()`) turned up two more real-app
+mismatches, found live rather than by code inspection -- the Java/XML
+already matched `logqso.ui`/`logqso.cpp` field-for-field, but two rendering
+bugs only showed up on the actual device:
+
+1. **Every `AlertDialog`'s OK/Cancel buttons were nearly illegible** --
+   confirmed live, a zoomed screenshot crop showed pale, washed-out tan
+   text on a white background. Root cause: `Theme.MaterialComponents`'s
+   default alert-dialog button style binds its text color to
+   `colorPrimary`, and this app's theme intentionally sets `colorPrimary`
+   to a light chrome beige (`#D4D0C8`, meant for window backgrounds, not
+   text) to match the real app's light-gray Qt chrome -- so every
+   `AlertDialog` in the app (Log QSO, and any other dialog built via
+   `AlertDialog.Builder` in `ConfigurationsActivity`/
+   `CabrilloExportActivity`/`SettingsActivity`/`PaletteEditorDialog`) was
+   affected, not just this one. Fixed by adding an `alertDialogTheme`
+   override (`WsjtzAlertDialogTheme` in `themes.xml`) that forces
+   OK/Cancel/dialog buttons back to plain black text, matching the real
+   app's `QDialogButtonBox` look (the same flat black-on-gray style
+   already used for every other button via `QtFlatButton`). Verified live:
+   OK/Cancel now render as clearly bordered, legible black-text buttons.
+2. **The Call field's "Call" label disappeared once populated** -- it was
+   implemented as an `EditText` hint rather than a persistent label (the
+   only field in the dialog that worked this way; every other field
+   already had a real `TextView` label above it). Since
+   `showLogQsoDialog()` always pre-fills the call from the current DX Call
+   before the dialog ever becomes visible, the hint was invisible from the
+   very first frame a user would see. Fixed by adding a plain `TextView`
+   "Call" label above the field, consistent with the rest of the dialog's
+   fields.
+
+Verified live: the dialog now shows a persistent "Call" label, and
+Cancel/OK are legible bordered black-text buttons; cancelling closes the
+dialog without writing a log entry, confirmed via a subsequent screenshot
+of the still-unchanged main screen. No crashes in logcat.
+
 ## Building
 
 ```
