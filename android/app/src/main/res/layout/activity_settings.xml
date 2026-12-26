@@ -20,9 +20,26 @@
         android:layout_height="0dp"
         android:layout_weight="1" />
 
-    <Button
-        android:id="@+id/doneButton"
+    <!-- Real app's configuration_dialog_button_box: QDialogButtonBox::Cancel|QDialogButtonBox::Ok,
+         not a single "Done": Cancel discards every change made in this dialog session (reverted
+         from a snapshot taken when the dialog opened), OK keeps them. -->
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Done" />
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/cancelButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Cancel" />
+
+        <Button
+            android:id="@+id/okButton"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="OK" />
+    </LinearLayout>
 </LinearLayout>

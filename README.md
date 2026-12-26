@@ -4277,6 +4277,107 @@ Cancel/OK are legible bordered black-text buttons; cancelling closes the
 dialog without writing a log entry, confirmed via a subsequent screenshot
 of the still-unchanged main screen. No crashes in logcat.
 
+### Settings dialog: status-bar watchdog, stub controls, missing Font options, and a General-tab rebuild to match `Configuration.ui` exactly
+
+Continuing the UI walkthrough into Settings (`SettingsActivity.java`)
+turned up several mismatches against the real app's `Configuration.ui`/
+`Configuration.cpp` and `mainwindow.cpp`:
+
+1. **The status bar's Tx watchdog field was never visible.** The real
+   app's watchdog is a continuously-running wall-clock "unattended
+   operation" timer (`update_watchdog_label()`/`tx_watchdog()` in
+   `mainwindow.cpp`): visible whenever a nonzero watchdog is configured,
+   independent of whether Tx is armed. The port had wrongly tied both the
+   display and the countdown to the "Enable Tx" checkbox, so the field
+   stayed hidden through an entire session with Tx never armed. Rewritten
+   around a wall-clock anchor (`watchdogAnchorMillis`) matching the real
+   model; verified live ticking down (`WD:2m39s` -> `WD:40s`) across
+   several natural orientation changes with Enable Tx never tapped.
+2. **AutoGrid, IARU Region, and "Message generation for type 2 compound
+   callsign holders" were disabled stub rows.** Converted to real,
+   persisted, enabled controls (a checkbox and two spinners), backed by
+   three new `StationSettings` keys.
+3. **"Font..." and "Decoded Text Font..." didn't exist.** Added as real
+   buttons opening functioning dialogs: Font... scales general UI text
+   app-wide (80%-150%) via `Configuration.fontScale` and
+   `attachBaseContext` (both `MainActivity` and `SettingsActivity`);
+   Decoded Text Font... sets family/size/bold/italic via `Typeface`,
+   applied directly to Band Activity/Rx Frequency text with no activity
+   restart needed. Verified live: toggling bold + size 16 visibly changed
+   Band Activity's text in real time.
+4. **The General tab's layout didn't match `Configuration.ui` at all** --
+   it was a flat one-control-per-line vertical stack with bold headings,
+   while the real dialog uses three bordered `QGroupBox` sections
+   ("Station Details"/"Display"/"Behavior"), `QFormLayout` label-left
+   rows (including one single row holding My Call/My Grid/AutoGrid/IARU
+   Region side by side), and 2-column `QGridLayout` checkbox clusters.
+   Rebuilt row-for-row and column-for-column using new helper methods
+   (`beginGroupBox`, `formPair`, `addFormRow`, `beginCheckboxGrid`,
+   `addGridCheckbox`) against a direct reading of `Configuration.ui`.
+   Also added two real controls that had been missing entirely
+   ("Highlight DX Call/Grid in message"), and moved three checkboxes
+   ("Show distance/bearing when locator is available", "Highlight
+   current DX") out of General > Display and into WSJT-Z > RX Windows,
+   matching their real tab placement (they'd been misplaced on General
+   before this fix).
+5. **Explanatory inline notes were removed from the General tab** so its
+   content comes closer to fitting one screen, matching the real dialog's
+   own density -- that information lived only in Qt tooltips (hover-only,
+   zero layout space) in the first place, so a permanent inline paragraph
+   per control was itself a mismatch, not a feature.
+6. **The Settings dialog only had a single "Done" button**, not the real
+   app's `QDialogButtonBox` (`Cancel|Ok`). Added real Cancel/OK buttons:
+   every control here writes straight to `SharedPreferences` as it's
+   edited (there's no Qt-style buffered "working copy"), so Cancel is
+   implemented by snapshotting the whole preference set when the dialog
+   opens and restoring it verbatim if Cancel is tapped. Verified live:
+   toggling "Monitor off at startup", tapping Cancel, and reopening
+   Settings showed it reverted to unchecked.
+
+Verified live throughout: builds clean, `testDebugUnitTest` passes, no
+crashes in logcat.
+
+### Follow-up fixes: grid row placement, a real `QFontDialog` port, and a portrait-mode reachability bug
+
+Further live walkthrough of the rebuilt General tab turned up more gaps:
+
+1. **Tx watchdog and Periodic CW ID Interval were on their own separate
+   rows**, not sharing a row with "Alternate F1-F6 bindings" and "CW ID
+   after 73" respectively as `Configuration.ui`'s `behaviour_group_box`
+   actually lays them out (`gridLayout_8`, row 5 and row 7). Moved both
+   into the grid at the exact row/column the `.ui` file specifies, with a
+   stretching spacer (matching the real `QHBoxLayout`'s own spacer)
+   pushing the Periodic CW ID Interval control toward column 1's
+   x-position instead of crowding the checkbox.
+2. **"Font..." and "Decoded Text Font..." didn't open anything like a real
+   `QFontDialog`** -- the previous version was a bare size-percentage
+   slider and a 3-item family spinner, missing the real dialog's Font
+   family list, Font style list, Size list, Strikeout/Underline Effects,
+   Writing System, and live Sample preview entirely. Rebuilt as a shared
+   `showFontPickerDialog()` matching that structure (filterable family
+   list, style list, size list, Effects checkboxes genuinely applied via
+   `TextView` paint flags, Sample box with live preview), reused for both
+   buttons with the real dialog's own titles ("Select Font" / "WSJT-X
+   Decoded Text Font Chooser") and the real `QFontDialog::MonospacedFonts`
+   restriction (Decoded Text Font's family list is monospace-only).
+   "Font..." now genuinely applies family/style/Effects app-wide by
+   walking every Activity's view tree (`StationSettings.applyAppFont()`,
+   since every `CheckBox`/`Button`/`RadioButton` extends `TextView`) --
+   not just an overall size scale, matching the real `set_application_font()`.
+3. **In portrait, the Display/Behavior group boxes' second column was cut
+   off the screen edge with no way to reach it** -- including the Font
+   buttons themselves, which is very likely what the "font and decoded
+   text font logic is missing" report was actually describing, not a
+   missing dialog. `GridLayout`'s two columns have no wrap/scroll behavior
+   of their own, and the page's `ScrollView` is vertical-only. Fixed by
+   wrapping each checkbox grid in a `HorizontalScrollView`, the same
+   pattern Station Details' own row already used -- verified live that
+   swiping left in portrait now reaches "Font...", "Decoded Text Font...",
+   and every column-1 checkbox.
+
+Verified live in both portrait and landscape: builds clean,
+`testDebugUnitTest` passes, no crashes in logcat.
+
 ## Building
 
 ```

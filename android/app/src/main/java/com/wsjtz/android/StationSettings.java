@@ -2,6 +2,12 @@ package com.wsjtz.android;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.res.Configuration;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatDelegate;
 
@@ -32,6 +38,17 @@ final class StationSettings {
     private static final String KEY_BLANK_LINE_BETWEEN_PERIODS = "blank_line_between_periods";
     private static final String KEY_START_NEW_PERIOD_AT_TOP = "start_new_period_at_top";
     private static final String KEY_DECODED_TEXT_SIZE_SP = "decoded_text_size_sp";
+    private static final String KEY_DECODED_TEXT_FONT_FAMILY = "decoded_text_font_family";
+    private static final String KEY_DECODED_TEXT_BOLD = "decoded_text_bold";
+    private static final String KEY_DECODED_TEXT_ITALIC = "decoded_text_italic";
+    private static final String KEY_DECODED_TEXT_STRIKEOUT = "decoded_text_strikeout";
+    private static final String KEY_DECODED_TEXT_UNDERLINE = "decoded_text_underline";
+    private static final String KEY_APP_FONT_SCALE_PERCENT = "app_font_scale_percent";
+    private static final String KEY_APP_FONT_FAMILY = "app_font_family";
+    private static final String KEY_APP_FONT_BOLD = "app_font_bold";
+    private static final String KEY_APP_FONT_ITALIC = "app_font_italic";
+    private static final String KEY_APP_FONT_STRIKEOUT = "app_font_strikeout";
+    private static final String KEY_APP_FONT_UNDERLINE = "app_font_underline";
     private static final String KEY_FREE_TEXT_MACROS = "free_text_macros";
     private static final String KEY_IGNORE_LIST = "ignore_list";
     private static final String KEY_SWL_MODE = "swl_mode";
@@ -66,6 +83,8 @@ final class StationSettings {
     private static final String KEY_DX_CALL = "dx_call";
     private static final String KEY_TX_TO_RX_WINDOW = "tx_to_rx_window";
     private static final String KEY_HIGHLIGHT_DX = "highlight_dx";
+    private static final String KEY_HIGHLIGHT_DX_CALL_IN_MESSAGE = "highlight_dx_call_in_message";
+    private static final String KEY_HIGHLIGHT_DX_GRID_IN_MESSAGE = "highlight_dx_grid_in_message";
     private static final String KEY_MONITOR_LAST_USED = "monitor_last_used";
     private static final String KEY_LAST_MONITORED_FREQUENCY_HZ = "last_monitored_frequency_hz";
     private static final String KEY_LAST_BAND = "last_band";
@@ -79,6 +98,9 @@ final class StationSettings {
     private static final String KEY_CW_ID_AFTER_73 = "cw_id_after_73";
     private static final String KEY_CW_ID_INTERVAL_MINUTES = "cw_id_interval_minutes";
     private static final String KEY_ENABLE_VHF_FEATURES = "enable_vhf_features";
+    private static final String KEY_AUTO_GRID = "auto_grid";
+    private static final String KEY_IARU_REGION = "iaru_region";
+    private static final String KEY_TYPE2_MSG_GEN = "type2_msg_gen";
     private static final String KEY_TX_QSY_ALLOWED = "tx_qsy_allowed";
     private static final String KEY_TX_WATCHDOG_MINUTES = "tx_watchdog_minutes";
     private static final String KEY_DECODE_AFTER_EME_DELAY = "decode_after_eme_delay";
@@ -152,7 +174,7 @@ final class StationSettings {
 
     private StationSettings() {}
 
-    private static SharedPreferences prefs(Context context) {
+    static SharedPreferences prefs(Context context) {
         return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
     }
 
@@ -307,6 +329,147 @@ final class StationSettings {
 
     static void setDecodedTextSizeSp(Context context, int sizeSp) {
         prefs(context).edit().putInt(KEY_DECODED_TEXT_SIZE_SP, sizeSp).apply();
+    }
+
+    /** Real app's decoded_text_font_push_button's family/style, applied to Band Activity/Rx Frequency. */
+    static String decodedTextFontFamily(Context context) {
+        return prefs(context).getString(KEY_DECODED_TEXT_FONT_FAMILY, "monospace");
+    }
+
+    static void setDecodedTextFontFamily(Context context, String family) {
+        prefs(context).edit().putString(KEY_DECODED_TEXT_FONT_FAMILY, family).apply();
+    }
+
+    static boolean decodedTextBold(Context context) {
+        return prefs(context).getBoolean(KEY_DECODED_TEXT_BOLD, false);
+    }
+
+    static void setDecodedTextBold(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_DECODED_TEXT_BOLD, value).apply();
+    }
+
+    static boolean decodedTextItalic(Context context) {
+        return prefs(context).getBoolean(KEY_DECODED_TEXT_ITALIC, false);
+    }
+
+    static void setDecodedTextItalic(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_DECODED_TEXT_ITALIC, value).apply();
+    }
+
+    /** Real app's QFontDialog "Effects" group (Strikeout/Underline), genuinely honored by Qt's own
+     * text layout for any widget using that QFont -- applied here via TextView paint flags. */
+    static boolean decodedTextStrikeout(Context context) {
+        return prefs(context).getBoolean(KEY_DECODED_TEXT_STRIKEOUT, false);
+    }
+
+    static void setDecodedTextStrikeout(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_DECODED_TEXT_STRIKEOUT, value).apply();
+    }
+
+    static boolean decodedTextUnderline(Context context) {
+        return prefs(context).getBoolean(KEY_DECODED_TEXT_UNDERLINE, false);
+    }
+
+    static void setDecodedTextUnderline(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_DECODED_TEXT_UNDERLINE, value).apply();
+    }
+
+    /** Real app's font_push_button ("the application"'s font). Size is the one part Android can
+     * change app-wide at runtime without risking this port's own compact widget sizing -- overall
+     * sp text scale, applied via {@link #withAppFontScale}. Range matches the dialog's SeekBar
+     * (80-150%); default 100 (no change). Family/style/effects are applied by walking every
+     * Activity's view tree (see MainActivity/SettingsActivity's applyAppFont()). */
+    static int appFontScalePercent(Context context) {
+        return prefs(context).getInt(KEY_APP_FONT_SCALE_PERCENT, 100);
+    }
+
+    static void setAppFontScalePercent(Context context, int percent) {
+        prefs(context).edit().putInt(KEY_APP_FONT_SCALE_PERCENT, percent).apply();
+    }
+
+    static String appFontFamily(Context context) {
+        return prefs(context).getString(KEY_APP_FONT_FAMILY, "sans-serif");
+    }
+
+    static void setAppFontFamily(Context context, String family) {
+        prefs(context).edit().putString(KEY_APP_FONT_FAMILY, family).apply();
+    }
+
+    static boolean appFontBold(Context context) {
+        return prefs(context).getBoolean(KEY_APP_FONT_BOLD, false);
+    }
+
+    static void setAppFontBold(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_APP_FONT_BOLD, value).apply();
+    }
+
+    static boolean appFontItalic(Context context) {
+        return prefs(context).getBoolean(KEY_APP_FONT_ITALIC, false);
+    }
+
+    static void setAppFontItalic(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_APP_FONT_ITALIC, value).apply();
+    }
+
+    static boolean appFontStrikeout(Context context) {
+        return prefs(context).getBoolean(KEY_APP_FONT_STRIKEOUT, false);
+    }
+
+    static void setAppFontStrikeout(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_APP_FONT_STRIKEOUT, value).apply();
+    }
+
+    static boolean appFontUnderline(Context context) {
+        return prefs(context).getBoolean(KEY_APP_FONT_UNDERLINE, false);
+    }
+
+    static void setAppFontUnderline(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_APP_FONT_UNDERLINE, value).apply();
+    }
+
+    /** Wraps a base {@link Context} with {@link #appFontScalePercent}'s fontScale override --
+     * call from every Activity's {@code attachBaseContext} so "Font..." applies app-wide. */
+    static Context withAppFontScale(Context base) {
+        Configuration override = new Configuration();
+        override.fontScale = appFontScalePercent(base) / 100f;
+        return base.createConfigurationContext(override);
+    }
+
+    /** Real app's set_application_font(): Qt applies the chosen QFont to literally every widget
+     * (QCheckBox/QPushButton/QRadioButton all draw their own label text with the app font, same as
+     * a plain QLabel). Android has no single hook for that, so this walks the given root's view
+     * tree and applies family/style/Effects to every TextView-derived view (CheckBox/Button/
+     * RadioButton all extend TextView) -- genuinely app-wide, not just a size scale. Size itself is
+     * handled separately by {@link #withAppFontScale} at the Context level (attachBaseContext),
+     * since that needs to apply before layout inflation, not after. {@code exclude} lets a caller
+     * skip views with their own separate font setting (Band Activity/Rx Frequency's Decoded Text
+     * Font). */
+    static void applyAppFont(Context context, View root, View... exclude) {
+        for (View skip : exclude) {
+            if (root == skip) {
+                return;
+            }
+        }
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                applyAppFont(context, group.getChildAt(i), exclude);
+            }
+        } else if (root instanceof TextView) {
+            TextView textView = (TextView) root;
+            int style = (appFontBold(context) ? Typeface.BOLD : Typeface.NORMAL)
+                    | (appFontItalic(context) ? Typeface.ITALIC : Typeface.NORMAL);
+            textView.setTypeface(Typeface.create(appFontFamily(context), style), style);
+            int paintFlags = textView.getPaintFlags()
+                    & ~(Paint.STRIKE_THRU_TEXT_FLAG | Paint.UNDERLINE_TEXT_FLAG);
+            if (appFontStrikeout(context)) {
+                paintFlags |= Paint.STRIKE_THRU_TEXT_FLAG;
+            }
+            if (appFontUnderline(context)) {
+                paintFlags |= Paint.UNDERLINE_TEXT_FLAG;
+            }
+            textView.setPaintFlags(paintFlags);
+        }
     }
 
     static List<String> freeTextMacros(Context context) {
@@ -1067,6 +1230,27 @@ final class StationSettings {
         prefs(context).edit().putBoolean(KEY_HIGHLIGHT_DX, value).apply();
     }
 
+    /** Real app's cbHighlightDXcall/cbHighlightDXgrid (Configuration.ui's display_group_box):
+     * highlights occurrences of the current DX callsign/grid substring within each decoded
+     * message's own text, a different feature from highlightDx above (which highlights the whole
+     * decode line). Persisted stub: this port's Band Activity rendering has no per-substring
+     * highlighting pass yet, only whole-line highlighting. */
+    static boolean highlightDxCallInMessage(Context context) {
+        return prefs(context).getBoolean(KEY_HIGHLIGHT_DX_CALL_IN_MESSAGE, false);
+    }
+
+    static void setHighlightDxCallInMessage(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_HIGHLIGHT_DX_CALL_IN_MESSAGE, value).apply();
+    }
+
+    static boolean highlightDxGridInMessage(Context context) {
+        return prefs(context).getBoolean(KEY_HIGHLIGHT_DX_GRID_IN_MESSAGE, false);
+    }
+
+    static void setHighlightDxGridInMessage(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_HIGHLIGHT_DX_GRID_IN_MESSAGE, value).apply();
+    }
+
     /** Real app default: false (Configuration::removeExtra_, "removeExtra" setting) -- strips the real app's kReRemoveExtra pattern ("a1".."a9", optionally preceded by "? ") from each decode's displayed message. */
     static boolean removeExtraChars(Context context) { return flag(context, "remove_extra_chars", false); }
     static void setRemoveExtraChars(Context context, boolean value) { setFlag(context, "remove_extra_chars", value); }
@@ -1283,6 +1467,35 @@ final class StationSettings {
 
     static void setEnableVhfFeatures(Context context, boolean value) {
         prefs(context).edit().putBoolean(KEY_ENABLE_VHF_FEATURES, value).apply();
+    }
+
+    /** Real app's use_dynamic_grid ("AutoGrid"): default false, same as Configuration.ui. */
+    static boolean autoGrid(Context context) {
+        return prefs(context).getBoolean(KEY_AUTO_GRID, false);
+    }
+
+    static void setAutoGrid(Context context, boolean value) {
+        prefs(context).edit().putBoolean(KEY_AUTO_GRID, value).apply();
+    }
+
+    /** Real app's region_combo_box: index into {"All", "1", "2", "3"}, default 0 ("All"). */
+    static int iaruRegion(Context context) {
+        return prefs(context).getInt(KEY_IARU_REGION, 0);
+    }
+
+    static void setIaruRegion(Context context, int index) {
+        prefs(context).edit().putInt(KEY_IARU_REGION, index).apply();
+    }
+
+    /** Real app's type_2_msg_gen_combo_box: index into {"Full call in Tx1", "Full call in Tx3",
+     * "Full call in Tx5 only"}, default 1 ("Full call in Tx3"), same as Configuration.ui's
+     * currentIndex. */
+    static int type2MsgGen(Context context) {
+        return prefs(context).getInt(KEY_TYPE2_MSG_GEN, 1);
+    }
+
+    static void setType2MsgGen(Context context, int index) {
+        prefs(context).edit().putInt(KEY_TYPE2_MSG_GEN, index).apply();
     }
 
     /** Real app default: false (Configuration::tx_QSY_allowed_, "TxQSYAllowed" setting). */

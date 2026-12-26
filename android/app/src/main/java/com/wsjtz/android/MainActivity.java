@@ -6,6 +6,7 @@ import android.app.TimePickerDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.hardware.usb.UsbDevice;
 import android.media.AudioDeviceInfo;
@@ -176,7 +177,14 @@ public final class MainActivity extends AppCompatActivity {
     private TextView statusConfig;
     private TextView statusSlotTiming;
     private TextView statusWatchdog;
-    private long watchdogDeadlineMillis; // 0 == not armed; see refreshWatchdogLabel()
+    // Real app's m_watchdogAnchorUtc: the wall-clock point idle-minutes grows from, counting
+    // continuously whenever the watchdog is enabled (a nonzero StationSettings.txWatchdogMinutes,
+    // in a mode other than WSPR/FST4W) -- independent of whether Enable Tx is checked, matching
+    // mainwindow.cpp's guiUpdate (the earlier port tied this to Enable Tx instead, which meant the
+    // status bar never showed a countdown unless Tx had actually been armed -- confirmed live,
+    // the WD field was invisible throughout a whole monitoring session with no Tx attempted).
+    // 0 means "not yet started" (real app's m_watchdogAnchorUtc.isValid() == false).
+    private long watchdogAnchorMillis;
     private int decodeCount;
     private TextView alertsLogText;
 
@@ -189,12 +197,6 @@ public final class MainActivity extends AppCompatActivity {
     private final List<EditText> txMacroEditTexts = new ArrayList<>();
     private final List<RadioButton> txRadioButtons = new ArrayList<>();
     private String currentMode = "FT8";
-
-    // Settings/General's "Tx watchdog": auto-disarms Enable Tx after N
-    // minutes armed, independent of TxEngine's own per-Tx hard safety
-    // deadline (which always applies, watchdog setting or not).
-    private final Handler txWatchdogHandler = new Handler(Looper.getMainLooper());
-    private Runnable txWatchdogRunnable;
 
     // WSJT-Z tab's "List reset interval": a periodic tick while monitoring,
     // independent of whether anything actually decodes -- onDecode() only
@@ -218,6 +220,11 @@ public final class MainActivity extends AppCompatActivity {
     private final WorkedIndex workedIndex = new WorkedIndex();
     private CtyDatabase ctyDatabase;
     private LotwUsers lotwUsers;
+
+    @Override
+    protected void attachBaseContext(android.content.Context newBase) {
+        super.attachBaseContext(StationSettings.withAppFontScale(newBase));
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -302,7 +309,8 @@ public final class MainActivity extends AppCompatActivity {
         super.onConfigurationChanged(newConfig);
         bindViews();
         refreshTxMacroText();
-        applyDecodedTextSize();
+        applyDecodedTextFont();
+        applyAppFont(getWindow().getDecorView());
         renderBandActivity();
     }
 
@@ -422,33 +430,15 @@ public final class MainActivity extends AppCompatActivity {
         setUpCallInfoPanel();
         updateCallInfo(dxCallEditText.getText().toString(), dxGridEditText.getText().toString());
 
-        // Set before attaching the listener, same reasoning as btnMonitor just
-        // below: reflects whether Tx is still armed across a rotation without
-        // re-arming the watchdog timer a second time (the Handler/Runnable
-        // pair backing it are instance fields, so they already survive a
-        // rebind on their own).
+        // Set before attaching the listener, same reasoning as btnMonitor just below.
         btnEnableTx.setChecked(txArmed);
         btnEnableTx.setOnCheckedChangeListener((button, checked) -> {
             txArmed = checked;
-            if (checked) {
-                int minutes = StationSettings.txWatchdogMinutes(this);
-                if (minutes > 0) {
-                    txWatchdogRunnable = () -> {
-                        Toast.makeText(this, "Tx watchdog: auto-disabled Tx after " + minutes + " min", Toast.LENGTH_LONG).show();
-                        btnEnableTx.setChecked(false);
-                    };
-                    txWatchdogHandler.postDelayed(txWatchdogRunnable, minutes * 60_000L);
-                    watchdogDeadlineMillis = System.currentTimeMillis() + minutes * 60_000L;
-                }
-            } else {
-                if (txWatchdogRunnable != null) {
-                    txWatchdogHandler.removeCallbacks(txWatchdogRunnable);
-                    txWatchdogRunnable = null;
-                }
-                watchdogDeadlineMillis = 0;
-                if (txEngine.isTransmitting()) {
-                    txEngine.abort();
-                }
+            // Real app's watchdog (update_watchdog_label()/tx_watchdog()) runs off a wall-clock
+            // anchor independent of Enable Tx -- see refreshWatchdogLabel() -- so there is nothing
+            // to arm/disarm here beyond aborting an in-progress Tx when disabled directly.
+            if (!checked && txEngine.isTransmitting()) {
+                txEngine.abort();
             }
         });
         btnHaltTx.setOnClickListener(v -> {
@@ -850,19 +840,34 @@ public final class MainActivity extends AppCompatActivity {
                 rigManager.isConnected() ? R.drawable.status_dot_ok : R.drawable.status_dot_default);
     }
 
+    /** Real app's watchdog(): wd_limit > 0 in a mode other than WSPR/FST4W. */
+    private boolean watchdogEnabled() {
+        return StationSettings.txWatchdogMinutes(this) > 0
+                && !"WSPR".equals(currentMode) && !"FST4W".equals(currentMode);
+    }
+
     /**
-     * Real app's status bar watchdog_label: "WD:Ns"/"WD:Mm"/"WD:MmSSs" counting down to when
-     * the Tx watchdog will auto-disable Tx, hidden entirely when it isn't armed (matching
-     * update_watchdog_label()'s own wd_limit <= 0 case) -- this TextView existed in
-     * status_bar.xml before this fix but was never wired up by any Java code, so it always sat
-     * there empty.
+     * Real app's status bar watchdog_label, driven by update_watchdog_label()/guiUpdate(): a
+     * continuously-running "WD:Ns"/"WD:Mm"/"WD:MmSSs" countdown, visible any time a nonzero Tx
+     * watchdog is configured in Settings -- independent of whether Enable Tx is checked, since
+     * the real feature is an "unattended operation" timeout, not a per-transmission guard. Hidden
+     * entirely when no watchdog is configured (or in WSPR/FST4W), matching wd_limit <= 0. Ticks
+     * from {@link #watchdogAnchorMillis}, reset by {@code btnWdReset} or on expiry, same as the
+     * real app's m_watchdogAnchorUtc reset by pb_WDReset or tx_watchdog(true).
      */
     private void refreshWatchdogLabel() {
-        if (watchdogDeadlineMillis <= 0) {
+        if (!watchdogEnabled()) {
             statusWatchdog.setVisibility(View.GONE);
+            watchdogAnchorMillis = 0;
             return;
         }
-        long remainingSeconds = Math.max(0, (watchdogDeadlineMillis - System.currentTimeMillis() + 999) / 1000);
+        long now = System.currentTimeMillis();
+        if (watchdogAnchorMillis <= 0) {
+            watchdogAnchorMillis = now;
+        }
+        double wdLimitMinutes = StationSettings.txWatchdogMinutes(this);
+        double idleMinutes = Math.min(wdLimitMinutes, (now - watchdogAnchorMillis) / 60000.0);
+        long remainingSeconds = Math.round((wdLimitMinutes - idleMinutes) * 60.0);
         String text;
         if (remainingSeconds < 60) {
             text = "WD:" + remainingSeconds + "s";
@@ -873,6 +878,15 @@ public final class MainActivity extends AppCompatActivity {
         }
         statusWatchdog.setText(text);
         statusWatchdog.setVisibility(View.VISIBLE);
+
+        if (idleMinutes >= wdLimitMinutes) {
+            // Real app's tx_watchdog(true): disable Tx if armed, then reset the anchor.
+            if (btnEnableTx.isChecked()) {
+                btnEnableTx.setChecked(false);
+                Toast.makeText(this, "Tx watchdog: auto-disabled Tx after " + (int) wdLimitMinutes + " min", Toast.LENGTH_LONG).show();
+            }
+            watchdogAnchorMillis = now;
+        }
     }
 
     /**
@@ -979,15 +993,11 @@ public final class MainActivity extends AppCompatActivity {
         btnFreeFreq.setOnClickListener(v ->
                 Toast.makeText(this, "Auto clear-frequency picking isn't implemented yet", Toast.LENGTH_SHORT).show());
 
+        // Real app's pb_WDReset: resets m_watchdogAnchorUtc to now, restarting the idle-minutes
+        // countdown from the configured limit -- independent of whether Enable Tx is checked.
         btnWdReset.setOnClickListener(v -> {
-            if (txWatchdogRunnable != null) {
-                txWatchdogHandler.removeCallbacks(txWatchdogRunnable);
-                int minutes = StationSettings.txWatchdogMinutes(this);
-                if (minutes > 0) {
-                    txWatchdogHandler.postDelayed(txWatchdogRunnable, minutes * 60_000L);
-                    watchdogDeadlineMillis = System.currentTimeMillis() + minutes * 60_000L;
-                }
-            }
+            watchdogAnchorMillis = System.currentTimeMillis();
+            refreshWatchdogLabel();
             Toast.makeText(this, "Tx watchdog reset", Toast.LENGTH_SHORT).show();
         });
     }
@@ -1044,7 +1054,8 @@ public final class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         refreshTxMacroText();
-        applyDecodedTextSize();
+        applyDecodedTextFont();
+        applyAppFont(getWindow().getDecorView());
         refreshWorkedIndex(); // picks up a wsjtx_log.adi pushed onto the phone while this app was backgrounded
         renderBandActivity();
         applySwlMode(StationSettings.swlMode(this)); // picks up a Switch To/Clone Into/Reset from Configurations
@@ -1316,10 +1327,36 @@ public final class MainActivity extends AppCompatActivity {
         }, calendar.get(java.util.Calendar.YEAR), calendar.get(java.util.Calendar.MONTH), calendar.get(java.util.Calendar.DAY_OF_MONTH)).show();
     }
 
-    private void applyDecodedTextSize() {
+    /** Real app's decoded_text_font_push_button result ("WSJT-X Decoded Text Font Chooser"'s
+     * family/style/size/Effects), applied to Band Activity/Rx Frequency. Strikeout/Underline are
+     * genuinely honored by Qt's own text layout for any widget using that QFont, so they're
+     * applied here as real TextView paint flags, not left as decorative checkboxes. */
+    private void applyDecodedTextFont() {
         float sizeSp = StationSettings.decodedTextSizeSp(this);
+        int style = (StationSettings.decodedTextBold(this) ? Typeface.BOLD : Typeface.NORMAL)
+                | (StationSettings.decodedTextItalic(this) ? Typeface.ITALIC : Typeface.NORMAL);
+        Typeface typeface = Typeface.create(StationSettings.decodedTextFontFamily(this), style);
+        int paintFlags = bandActivityText.getPaintFlags()
+                & ~(Paint.STRIKE_THRU_TEXT_FLAG | Paint.UNDERLINE_TEXT_FLAG);
+        if (StationSettings.decodedTextStrikeout(this)) {
+            paintFlags |= Paint.STRIKE_THRU_TEXT_FLAG;
+        }
+        if (StationSettings.decodedTextUnderline(this)) {
+            paintFlags |= Paint.UNDERLINE_TEXT_FLAG;
+        }
         bandActivityText.setTextSize(sizeSp);
+        bandActivityText.setTypeface(typeface, style);
+        bandActivityText.setPaintFlags(paintFlags);
         rxFrequencyText.setTextSize(sizeSp);
+        rxFrequencyText.setTypeface(typeface, style);
+        rxFrequencyText.setPaintFlags(paintFlags);
+    }
+
+    /** Real app's set_application_font(): Qt applies the chosen QFont to literally every widget.
+     * Band Activity/Rx Frequency are skipped: they have their own Decoded Text Font and must not
+     * be overridden by this. See {@link StationSettings#applyAppFont} for the shared walk. */
+    private void applyAppFont(View root) {
+        StationSettings.applyAppFont(this, root, bandActivityText, rxFrequencyText);
     }
 
     private void startMonitoring() {
