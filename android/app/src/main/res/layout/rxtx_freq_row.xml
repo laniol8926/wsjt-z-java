@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Real app's L_Right_Controls_Middle: RxFreqSpinBox/pbT2R("<")/pbR2T(">")/TxFreqSpinBox/
+     pb_FreeFreq("Auto")/pb_ModeChangeNow("Mode Now")/pb_BandChangeNow("Band Now")/
+     pb_WDReset("Reset WD")/cb_filtering("Filtering"), sitting directly under the Tx1-6 grid
+     and directly above the Call/Grid/F-H row - confirmed live on the Quadra's real app: this
+     entire row was missing from this port before, and cb_filtering had been wrongly placed in
+     bottom_button_row.xml instead (a past guess, not confirmed against the real .ui, which puts
+     cb_filtering here, not in L_Buttons). This port has one unified Rx/Tx frequency
+     (MainActivity#currentRxFrequencyHz), not the real app's independently split Rx/Tx audio
+     offsets (only meaningful with Split Operation, which this port doesn't implement), so
+     rxFreqEditText/txFreqEditText always mirror each other and btnT2R/btnR2T just keep them in
+     sync - real buttons, simplified effect. btnFreeFreq ("Auto", real app: automatic clear-
+     frequency picking by analyzing band activity) is a stub Toast, same "shape present, not
+     wired" pattern as Stop/ClrAvg/Decode elsewhere. Mode Now/Band Now are permanently
+     visibility="gone": the real app only shows them when cb_autoModeSwitch/cb_bandHopper are
+     checked, and this port has neither of those automation features at all, so they'd never
+     show anyway. Reset WD (watchdog reset) is a real, wired button, but also matches the real
+     app's own default-hidden state (wdResetAnywhere defaults to true in Configuration.cpp,
+     which hides it) - MainActivity can show it if that setting ever becomes configurable.
+     cb_filtering gets the same green-background-when-checked treatment as the real app's own
+     highlighted look (confirmed live), not a plain checkbox. Shared by both portrait and
+     landscape activity_main layouts via include. -->
+<HorizontalScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:scrollbars="none">
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingStart="4dp"
+        android:paddingEnd="4dp"
+        android:gravity="center_vertical">
+
+        <!-- Real app's RxFreqSpinBox/TxFreqSpinBox bake "Rx "/"Tx " in as the QSpinBox's own
+             prefix property (part of the editable text itself); a separate label TextView here
+             keeps MainActivity's plain Integer.parseInt(text) simple instead of having to strip
+             a prefix out of every edit. -->
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Rx" />
+
+        <EditText
+            android:id="@+id/rxFreqEditText"
+            android:layout_width="70dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="2dp"
+            android:inputType="number"
+            android:gravity="center"
+            android:fontFamily="monospace"
+            android:maxLines="1" />
+
+        <Button
+            android:id="@+id/btnT2R"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:text="&lt;" />
+
+        <Button
+            android:id="@+id/btnR2T"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="2dp"
+            android:text="&gt;" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:text="Tx" />
+
+        <EditText
+            android:id="@+id/txFreqEditText"
+            android:layout_width="70dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="2dp"
+            android:inputType="number"
+            android:gravity="center"
+            android:fontFamily="monospace"
+            android:maxLines="1" />
+
+        <Button
+            android:id="@+id/btnFreeFreq"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="Auto" />
+
+        <Button
+            android:id="@+id/btnModeChangeNow"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="Mode Now"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btnBandChangeNow"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="Band Now"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/btnWdReset"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:text="Reset WD"
+            android:visibility="gone" />
+
+        <CheckBox
+            android:id="@+id/cbFiltering"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
+            android:background="@drawable/toggle_green_when_checked"
+            android:text="Filtering" />
+    </LinearLayout>
+</HorizontalScrollView>

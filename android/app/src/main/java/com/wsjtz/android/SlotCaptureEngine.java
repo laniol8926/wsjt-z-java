@@ -42,7 +42,16 @@ final class SlotCaptureEngine {
     private AudioRecord audioRecord;
     private Thread captureThread;
     private Thread schedulerThread;
+    private Thread waterfallThread;
     private ExecutorService pool;
+
+    // Real app's waterfall scrolls roughly several times a second even
+    // mid-slot (it redraws from the live FFT power spectrum used for
+    // decoding, not once per 15s FT8 cycle); this port's decode path only
+    // computes that once per slot in decodeAndDispatch, so a dedicated
+    // ticker samples the tail of the ring buffer on its own cadence instead
+    // of waiting on the slot scheduler.
+    private static final long WATERFALL_TICK_MS = 300;
 
     SlotCaptureEngine(Consumer<SlotDecode> listener, String initialMode) {
         SlotTiming.periodSecondsForMode(initialMode); // validates
@@ -67,7 +76,7 @@ final class SlotCaptureEngine {
         this.preferredDevice = device;
     }
 
-    /** View > Waterfall: called once per slot with a dB-per-bin spectrum row, regardless of whether anything decoded. Null to stop receiving rows. */
+    /** View > Waterfall: called roughly every {@link #WATERFALL_TICK_MS} with a dB-per-bin spectrum row, independent of slot boundaries or decode results. Null to stop receiving rows. */
     void setWaterfallListener(Consumer<double[]> listener) {
         this.waterfallListener = listener;
     }
@@ -104,6 +113,8 @@ final class SlotCaptureEngine {
         captureThread.start();
         schedulerThread = new Thread(this::schedulerLoop, "slot-capture-scheduler");
         schedulerThread.start();
+        waterfallThread = new Thread(this::waterfallLoop, "slot-capture-waterfall");
+        waterfallThread.start();
     }
 
     void stop() {
@@ -113,6 +124,9 @@ final class SlotCaptureEngine {
         }
         if (schedulerThread != null) {
             schedulerThread.interrupt();
+        }
+        if (waterfallThread != null) {
+            waterfallThread.interrupt();
         }
         if (audioRecord != null) {
             audioRecord.stop();
@@ -131,6 +145,30 @@ final class SlotCaptureEngine {
             if (n > 0) {
                 ring.append(buf, n);
             }
+        }
+    }
+
+    /** Pushes one waterfall row every {@link #WATERFALL_TICK_MS} from whatever audio has
+     * landed in the ring buffer so far, independent of the slot scheduler -- see the field's
+     * own comment for why decodeAndDispatch's one-row-per-slot cadence isn't enough on its own. */
+    private void waterfallLoop() {
+        while (running.get()) {
+            try {
+                Thread.sleep(WATERFALL_TICK_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            Consumer<double[]> waterfall = waterfallListener;
+            if (waterfall == null) {
+                continue;
+            }
+            short[] tail = ring.snapshotLast(WaterfallSpectrum.NFFT);
+            double[] samples = new double[tail.length];
+            for (int i = 0; i < tail.length; i++) {
+                samples[i] = tail[i];
+            }
+            waterfall.accept(WaterfallSpectrum.computeDb(samples, 3000.0));
         }
     }
 
@@ -177,11 +215,6 @@ final class SlotCaptureEngine {
         double[] samples = new double[snapshot.length];
         for (int i = 0; i < snapshot.length; i++) {
             samples[i] = snapshot[i];
-        }
-
-        Consumer<double[]> waterfall = waterfallListener;
-        if (waterfall != null) {
-            waterfall.accept(WaterfallSpectrum.computeDb(samples, 3000.0));
         }
 
         boolean single = singleDecode;

@@ -35,6 +35,7 @@ import java.util.List;
 public final class WaterfallActivity extends AppCompatActivity implements WaterfallData.Listener {
     private WaterfallView waterfallView;
     private SpectrumCurveView spectrumCurveView;
+    private RulerView rulerView;
     private TextView freqLabel;
     private ScrollView controlsScroll;
 
@@ -51,11 +52,13 @@ public final class WaterfallActivity extends AppCompatActivity implements Waterf
 
         waterfallView = findViewById(R.id.waterfallView);
         spectrumCurveView = findViewById(R.id.spectrumCurveView);
+        rulerView = findViewById(R.id.rulerView);
         freqLabel = findViewById(R.id.waterfallFreqLabel);
         controlsScroll = findViewById(R.id.waterfallControlsScroll);
 
         waterfallView.configure(3000.0);
         spectrumCurveView.configure(3000.0);
+        rulerView.configure(3000.0);
         WaterfallData.get().configure(3000.0); // defensive -- MainActivity.setUpWaterfallFeed() normally does this first
         waterfallView.replayFrom(WaterfallData.get());
         waterfallView.setOnFrequencySelected(freqHz -> WaterfallData.get().selectFrequency(freqHz));
@@ -139,6 +142,7 @@ public final class WaterfallActivity extends AppCompatActivity implements Waterf
         int bpp = StationSettings.waterfallBinsPerPixel(this);
         waterfallView.setFreqWindow(startHz, bpp);
         spectrumCurveView.setFreqWindow(startHz, bpp);
+        rulerView.setFreqWindow(startHz, bpp);
     }
 
     private void applyPalette() {

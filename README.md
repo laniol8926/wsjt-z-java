@@ -4120,6 +4120,124 @@ Monitor/Enable Tx/Tune now visually match Log QSO/Stop/Erase/Decode/Halt
 Tx's font; the tab strip reads "1 2 3 Filtering Prefixes States Ignore
 Alerts Others". No crashes in logcat.
 
+**A full live walkthrough against the real app actually running on the
+Quadra** (not just static reference screenshots -- captured via
+`DISPLAY=:0.0 import -window root` + `xdotool windowactivate` against the
+real `wsjtx` process) turned up several more mismatches, fixed in the same
+session:
+
+**The Band row was missing `readFreq`/`labUTC` entirely, and
+`labDialFreq`'s color was wrong.** Confirmed via `widgets/mainwindow.ui`:
+`readFreq` is a circular rig-control-health dot (white "?"/green "ok"/
+orange "warning"/red "error") that sits between the band combo box and the
+dial-frequency readout; `labUTC` is a running UTC clock next to it, both
+missing from this port before. `labDialFreq`'s stylesheet is yellow text
+on black (`color: yellow; background-color: black`), not the plain white
+this port had. Fixed: added `readFreqStatus` (a 24dp circular `Button`,
+simplified to two states -- green when `RigManager.isConnected()`, white
+otherwise, since this port has no per-command CAT health machine to drive
+four states from -- tapping it re-checks the connection) and
+`bandUtcClockText` (a `SimpleDateFormat("HH:mm:ss")` UTC ticker, see
+`MainActivity#startUtcClock`) to both `activity_main.xml` layouts, and
+fixed `bandDialFreqText`'s color to `#FFFF00`.
+
+**The entire Rx/Tx frequency row (`L_Right_Controls_Middle`) was
+missing**, and `cb_filtering` had been wrongly placed in the bottom
+button row instead. Confirmed via the `.ui`: the real row is
+`RxFreqSpinBox`/`pbT2R`("<")/`pbR2T`(">")/`TxFreqSpinBox`/`pb_FreeFreq`
+("Auto")/`pb_ModeChangeNow`/`pb_BandChangeNow`/`pb_WDReset`/`cb_filtering`,
+sitting directly under the Tx1-6 grid and above the Call/Grid/F-H row --
+this port had no equivalent row at all, and `cb_filtering` had been
+guessed into `bottom_button_row.xml` in an earlier, unconfirmed phase.
+Fixed: new `rxtx_freq_row.xml` with `rxFreqEditText`/`txFreqEditText`
+(one mirrored value, not the real app's independently-split Rx/Tx audio
+offsets, since that's only meaningful with Split Operation, which this
+port doesn't implement) plus working `<`/`>` sync buttons, a stub "Auto"
+button (same "shape present, not wired" pattern as Stop/ClrAvg/Decode),
+and a real "Reset WD" button that restarts the Tx watchdog countdown.
+Mode Now/Band Now stay permanently hidden (the real app only shows them
+when `cb_autoModeSwitch`/`cb_bandHopper` are checked, and this port has
+neither automation feature); Reset WD matches the real app's own
+default-hidden state too (`Configuration.cpp`'s `wdResetAnywhere` defaults
+to `true`, which hides it there as well). `cb_filtering` moved here from
+the bottom row, keeping its green-background-when-checked look.
+
+**The status bar's watchdog_label was a dead placeholder, and its
+progressBar (slot-timing meter) didn't exist at all.** `statusWatchdog`
+had existed in `status_bar.xml` since an earlier phase but was never
+wired up by any Java code, so it always sat there empty -- the user
+caught this by name ("missing watchdog... from cq only row", referring to
+the status bar strip directly below it). Confirmed via `mainwindow.cpp`:
+`watchdog_label` shows a live "WD:Ns"/"WD:Mm"/"WD:MmSSs" countdown to when
+the Tx watchdog disables Tx, hidden entirely when not armed; `progressBar`
+shows "%v/%m" -- seconds elapsed in the current Tx/Rx period out of the
+period's length (e.g. "7/15" for FT8), green while receiving and red
+while transmitting. Fixed: `MainActivity#refreshWatchdogLabel` tracks a
+`watchdogDeadlineMillis` set alongside the existing Tx-watchdog
+Runnable/Handler (arm, disarm, and Reset WD all update it) and formats
+the same three-tier countdown text, hidden when not armed; a new
+`statusSlotTiming` TextView (`MainActivity#refreshSlotTiming`) computes
+`elapsed-seconds mod period` from `SlotTiming.periodSecondsForMode`,
+shown as plain colored text instead of an actual `ProgressBar`-equivalent
+(Android's stock horizontal `ProgressBar` can't show the real one's
+"%v/%m" text overlay). Both tick every second off the same `Handler` the
+UTC clock already used.
+
+**The Wide Graph had no frequency scale at all.** The user caught this
+("missing scale from waterfall") after the waterfall itself was confirmed
+working with live audio -- see below. Confirmed via `plotter.cpp`'s
+`DrawOverlay`: the real app draws a white, 30px-tall ruler strip
+(`m_ScalePixmap`) above the spectrum curve/waterfall, with major/minor
+tick marks and frequency labels at a division spacing (10/20/50/100/200/
+500 Hz) chosen from the currently visible span -- this port's
+`WaterfallView`/`SpectrumCurveView` only ever drew the graph itself, with
+no axis. Fixed: new `RulerView` (same division-spacing thresholds as the
+real app, same `setFreqWindow(startHz, binsPerPixel)` call
+`WaterfallActivity` already makes on the other two views) as a fixed-
+height (22dp) strip above `SpectrumCurveView` in `activity_waterfall.xml`.
+
+**The Waterfall screen was nearly empty on short (landscape) screens,
+and filled far too slowly even when it did render.** Two separate bugs
+caught by actually running the Waterfall with real live audio, as the
+user explicitly asked for, instead of just inspecting the static control
+panel:
+
+1. `android:maxHeight` has no effect on `ScrollView` -- the base framework
+   widget never reads that attribute in `onMeasure` (only a few widgets
+   like `ImageView` honor it), so the waterfall controls panel's
+   `ScrollView` always measured to its full, uncapped content height
+   regardless of screen size. On a short landscape screen (confirmed live
+   via `uiautomator`: 1600x720, the `ScrollView` filling 100% of the space
+   below the top bar) that left zero room for `SpectrumCurveView`/
+   `WaterfallView` above it -- both measured to 0dp. Fixed by giving the
+   `ScrollView` a `layout_weight` instead of a hard dp cap, so all three
+   (curve/waterfall/controls) share the same weight system and the graph
+   always gets its share on any screen size, with the controls becoming
+   scrollable within theirs.
+2. `SlotCaptureEngine` only pushed one waterfall row per entire 15-second
+   FT8 slot (in `decodeAndDispatch`, alongside the actual decode), so with
+   `WaterfallData.HISTORY_ROWS = 120` the display took 30 minutes to fill
+   even once the layout bug above was fixed -- confirmed live: after 20+
+   seconds the waterfall was still just a thin colored sliver at the
+   bottom edge of its view. Fixed with a dedicated `waterfallLoop` thread
+   in `SlotCaptureEngine` that samples the tail of the ring buffer and
+   pushes a row every 300ms, independent of the slot scheduler -- the
+   once-per-slot push in `decodeAndDispatch` was removed since the ticker
+   now supersedes it.
+
+Verified live with real audio input on both orientations: the Waterfall
+screen now shows a fully populated, continuously scrolling spectrum
+curve and color waterfall with real FT8 signal structure visible (vertical
+striations matching actual decodable signals), in both portrait and
+landscape; the Band row shows a working rig-status dot and ticking UTC
+clock next to a now-yellow dial frequency; the Rx/Tx frequency row renders
+correctly with working sync buttons and a properly-relocated, correctly-
+styled Filtering checkbox; the status bar's slot-timing readout ticks
+live (e.g. "1/15"). No crashes in logcat throughout. The watchdog label's
+live countdown was verified by code inspection only, not by live-arming
+Enable Tx, since that would key real Tx hardware in a session with no rig
+actually connected to abort against.
+
 ## Building
 
 ```

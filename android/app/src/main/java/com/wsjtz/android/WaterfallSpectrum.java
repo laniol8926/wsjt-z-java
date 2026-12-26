@@ -15,7 +15,7 @@ import com.wsjtz.fft.Fft;
 final class WaterfallSpectrum {
     private WaterfallSpectrum() {}
 
-    private static final int NFFT = 3840; // matches SpectrumBaseline's NFFT1: 2*NSPS @ 12kHz
+    static final int NFFT = 3840; // matches SpectrumBaseline's NFFT1: 2*NSPS @ 12kHz
     private static final double SAMPLE_RATE_HZ = 12000.0;
     static final double BIN_HZ = SAMPLE_RATE_HZ / NFFT; // ~3.125 Hz/bin
 

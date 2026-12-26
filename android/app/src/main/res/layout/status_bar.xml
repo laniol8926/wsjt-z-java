@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Real mainwindow.ui's status bar (built in mainwindow.cpp, not the .ui itself): tx_status_label
      (green bg, Tx/Rx state) / config_label (hidden unless a non-default profile is active) /
-     mode_label / last_tx_label / ndecodes_label / labDate / qso_count / labAz / watchdog_label.
-     Shared by both portrait and landscape via include. -->
+     mode_label / last_tx_label / ndecodes_label / labDate / qso_count / labAz / progressBar /
+     watchdog_label. progressBar (statusSlotTiming here) is the real app's "%v/%m" slot-timing
+     meter: seconds elapsed in the current Tx/Rx period out of the period's length (e.g.
+     "7/15" for FT8), green while just receiving and red while transmitting
+     (QProgressBar::chunk's own green/red stylesheet swap in mainwindow.cpp); simplified here to
+     a plain colored text readout instead of an actual QProgressBar-equivalent, since Android's
+     stock horizontal ProgressBar can't show the "%v/%m" text overlay the real one has turned
+     on. watchdog_label (statusWatchdog here) was already present as a dead, unwired placeholder
+     before this fix: see MainActivity's refreshWatchdogLabel(). Shared by both portrait and
+     landscape via include. -->
 <HorizontalScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -49,7 +57,15 @@
             android:id="@+id/statusAz"
             style="@style/StatusBarLabel" />
         <TextView
+            android:id="@+id/statusSlotTiming"
+            style="@style/StatusBarLabel"
+            android:minWidth="50dp"
+            android:gravity="center"
+            android:background="#00AA00"
+            android:textColor="#FFFFFF" />
+        <TextView
             android:id="@+id/statusWatchdog"
-            style="@style/StatusBarLabel" />
+            style="@style/StatusBarLabel"
+            android:visibility="gone" />
     </LinearLayout>
 </HorizontalScrollView>

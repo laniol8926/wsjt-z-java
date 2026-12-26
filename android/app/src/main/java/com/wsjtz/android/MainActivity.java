@@ -55,13 +55,16 @@ import com.wsjtz.android.rig.RigManager;
 import com.wsjtz.ft8.message.Callsign;
 
 import java.io.IOException;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.function.Supplier;
@@ -117,10 +120,16 @@ public final class MainActivity extends AppCompatActivity {
     private int currentRxFrequencyHz = 1500;
     private Spinner bandSpinner;
     private TextView bandDialFreqText;
+    private Button readFreqStatus;
+    private TextView bandUtcClockText;
+    private final Handler utcClockHandler = new Handler(Looper.getMainLooper());
     private Band currentBand; // null until the user picks one -- no band tagged in ADIF until then, same as the real app's "OOB" state
     private SeekBar rfPowerSlider;
     private TextView rfPowerText;
     private boolean suppressRfPowerCallback; // set while programmatically moving the slider (Band change, Tune start/stop restores), so that doesn't re-trigger the user-drag listener and store a redundant/wrong per-band value
+    private EditText rxFreqEditText;
+    private EditText txFreqEditText;
+    private boolean suppressRxTxFreqCallback; // set while programmatically syncing the two fields, so that doesn't re-trigger the user-edit TextWatcher
 
     // Grouped for View > Mini (on_cbMini_toggled in the real mainwindow.cpp).
     private View pwrRow;
@@ -165,6 +174,9 @@ public final class MainActivity extends AppCompatActivity {
     private TextView statusQsoCount;
     private TextView statusAz;
     private TextView statusConfig;
+    private TextView statusSlotTiming;
+    private TextView statusWatchdog;
+    private long watchdogDeadlineMillis; // 0 == not armed; see refreshWatchdogLabel()
     private int decodeCount;
     private TextView alertsLogText;
 
@@ -325,6 +337,8 @@ public final class MainActivity extends AppCompatActivity {
         statusDate = findViewById(R.id.statusDate);
         statusQsoCount = findViewById(R.id.statusQsoCount);
         statusAz = findViewById(R.id.statusAz);
+        statusSlotTiming = findViewById(R.id.statusSlotTiming);
+        statusWatchdog = findViewById(R.id.statusWatchdog);
         statusConfig = findViewById(R.id.statusConfig);
         updateStatusModeText();
         decodeCount = 0;
@@ -424,12 +438,14 @@ public final class MainActivity extends AppCompatActivity {
                         btnEnableTx.setChecked(false);
                     };
                     txWatchdogHandler.postDelayed(txWatchdogRunnable, minutes * 60_000L);
+                    watchdogDeadlineMillis = System.currentTimeMillis() + minutes * 60_000L;
                 }
             } else {
                 if (txWatchdogRunnable != null) {
                     txWatchdogHandler.removeCallbacks(txWatchdogRunnable);
                     txWatchdogRunnable = null;
                 }
+                watchdogDeadlineMillis = 0;
                 if (txEngine.isTransmitting()) {
                     txEngine.abort();
                 }
@@ -541,6 +557,7 @@ public final class MainActivity extends AppCompatActivity {
         setUpBandSpinner();
         setUpRfPowerSlider();
         setUpAutomationRow();
+        setUpRxTxFreqRow();
         applySwlMode(StationSettings.swlMode(this));
     }
 
@@ -703,6 +720,11 @@ public final class MainActivity extends AppCompatActivity {
     private void setUpBandSpinner() {
         bandSpinner = findViewById(R.id.bandSpinner);
         bandDialFreqText = findViewById(R.id.bandDialFreqText);
+        readFreqStatus = findViewById(R.id.readFreqStatus);
+        bandUtcClockText = findViewById(R.id.bandUtcClockText);
+        readFreqStatus.setOnClickListener(v -> refreshReadFreqStatus());
+        refreshReadFreqStatus();
+        startUtcClock();
 
         List<String> labels = new ArrayList<>();
         labels.add("--");
@@ -817,6 +839,74 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     /**
+     * Real app's readFreq: a rig-control-health dot (white "?"/green "ok"/orange "warning"/
+     * red "error", QPushButton[state=...] in mainwindow.ui's stylesheet) that also re-reads the
+     * dial frequency on click. This port has no per-command CAT health tracking to drive four
+     * states from, so it's simplified to two (green when a rig is connected, white otherwise);
+     * tapping it just re-checks RigManager's current connection state.
+     */
+    private void refreshReadFreqStatus() {
+        readFreqStatus.setBackgroundResource(
+                rigManager.isConnected() ? R.drawable.status_dot_ok : R.drawable.status_dot_default);
+    }
+
+    /**
+     * Real app's status bar watchdog_label: "WD:Ns"/"WD:Mm"/"WD:MmSSs" counting down to when
+     * the Tx watchdog will auto-disable Tx, hidden entirely when it isn't armed (matching
+     * update_watchdog_label()'s own wd_limit <= 0 case) -- this TextView existed in
+     * status_bar.xml before this fix but was never wired up by any Java code, so it always sat
+     * there empty.
+     */
+    private void refreshWatchdogLabel() {
+        if (watchdogDeadlineMillis <= 0) {
+            statusWatchdog.setVisibility(View.GONE);
+            return;
+        }
+        long remainingSeconds = Math.max(0, (watchdogDeadlineMillis - System.currentTimeMillis() + 999) / 1000);
+        String text;
+        if (remainingSeconds < 60) {
+            text = "WD:" + remainingSeconds + "s";
+        } else {
+            long minutes = remainingSeconds / 60;
+            long seconds = remainingSeconds % 60;
+            text = seconds == 0 ? "WD:" + minutes + "m" : String.format(Locale.US, "WD:%dm%02ds", minutes, seconds);
+        }
+        statusWatchdog.setText(text);
+        statusWatchdog.setVisibility(View.VISIBLE);
+    }
+
+    /**
+     * Real app's status bar progressBar: seconds elapsed in the current Tx/Rx period out of the
+     * period's length (e.g. "7/15" for FT8), green while just receiving and red while
+     * transmitting -- see status_bar.xml's own comment for why this is a plain text readout
+     * instead of an actual ProgressBar. Matches 0 (and the real app's own progressBar.setValue(0)
+     * fallback) whenever Monitor is off.
+     */
+    private void refreshSlotTiming() {
+        double period = SlotTiming.periodSecondsForMode(currentMode);
+        boolean active = engine.isRunning() || txEngine.isTransmitting();
+        int isec = active ? (int) (System.currentTimeMillis() / 1000 % (long) period) : 0;
+        statusSlotTiming.setText(isec + "/" + (int) period);
+        statusSlotTiming.setBackgroundColor(txEngine.isTransmitting() ? 0xFFFF0000 : 0xFF00AA00);
+    }
+
+    /** Real app's labUTC: a running UTC clock next to the dial frequency readout, not a port invention. */
+    private void startUtcClock() {
+        SimpleDateFormat utcFormat = new SimpleDateFormat("HH:mm:ss", Locale.US);
+        utcFormat.setTimeZone(TimeZone.getTimeZone("UTC"));
+        Runnable ticker = new Runnable() {
+            @Override
+            public void run() {
+                bandUtcClockText.setText(utcFormat.format(new Date()));
+                refreshWatchdogLabel();
+                refreshSlotTiming();
+                utcClockHandler.postDelayed(this, 1000L);
+            }
+        };
+        utcClockHandler.post(ticker);
+    }
+
+    /**
      * View > Waterfall: feeds {@link WaterfallData} (the process-wide store
      * {@link WaterfallActivity} actually displays -- a separate full-screen
      * tool for picking a clear frequency, not the main display, same as the
@@ -846,6 +936,60 @@ public final class MainActivity extends AppCompatActivity {
     private void updateWaterfallFreqLabel() {
         WaterfallData.get().setRxFreqHz(currentRxFrequencyHz);
         WaterfallData.get().setTxFreqHz(currentRxFrequencyHz);
+        if (rxFreqEditText != null) {
+            suppressRxTxFreqCallback = true;
+            rxFreqEditText.setText(String.valueOf(currentRxFrequencyHz));
+            txFreqEditText.setText(String.valueOf(currentRxFrequencyHz));
+            suppressRxTxFreqCallback = false;
+        }
+    }
+
+    /**
+     * Real app's L_Right_Controls_Middle: RxFreqSpinBox/pbT2R/pbR2T/TxFreqSpinBox/pb_FreeFreq,
+     * sitting directly under the Tx1-6 grid -- see rxtx_freq_row.xml's own comment for why
+     * Rx/Tx are a single mirrored value here rather than the real app's independently split
+     * audio offsets.
+     */
+    private void setUpRxTxFreqRow() {
+        rxFreqEditText = findViewById(R.id.rxFreqEditText);
+        txFreqEditText = findViewById(R.id.txFreqEditText);
+        Button btnT2R = findViewById(R.id.btnT2R);
+        Button btnR2T = findViewById(R.id.btnR2T);
+        Button btnFreeFreq = findViewById(R.id.btnFreeFreq);
+        Button btnWdReset = findViewById(R.id.btnWdReset);
+
+        updateWaterfallFreqLabel(); // seeds both fields with the current frequency
+
+        rxFreqEditText.addTextChangedListener(new SimpleTextWatcher(text -> {
+            if (suppressRxTxFreqCallback) {
+                return;
+            }
+            try {
+                currentRxFrequencyHz = Integer.parseInt(text.trim());
+            } catch (NumberFormatException e) {
+                return;
+            }
+            updateWaterfallFreqLabel();
+            engine.setSingleDecode(StationSettings.singleDecode(this), currentRxFrequencyHz);
+        }));
+
+        btnT2R.setOnClickListener(v -> rxFreqEditText.setText(txFreqEditText.getText().toString()));
+        btnR2T.setOnClickListener(v -> txFreqEditText.setText(rxFreqEditText.getText().toString()));
+
+        btnFreeFreq.setOnClickListener(v ->
+                Toast.makeText(this, "Auto clear-frequency picking isn't implemented yet", Toast.LENGTH_SHORT).show());
+
+        btnWdReset.setOnClickListener(v -> {
+            if (txWatchdogRunnable != null) {
+                txWatchdogHandler.removeCallbacks(txWatchdogRunnable);
+                int minutes = StationSettings.txWatchdogMinutes(this);
+                if (minutes > 0) {
+                    txWatchdogHandler.postDelayed(txWatchdogRunnable, minutes * 60_000L);
+                    watchdogDeadlineMillis = System.currentTimeMillis() + minutes * 60_000L;
+                }
+            }
+            Toast.makeText(this, "Tx watchdog reset", Toast.LENGTH_SHORT).show();
+        });
     }
 
     /**
@@ -866,8 +1010,8 @@ public final class MainActivity extends AppCompatActivity {
                 menuBarScroll.setVisibility(checked ? View.VISIBLE : View.GONE));
 
         // Real app: cb_filtering (master on/off for the New/WorkedB4/CQ/DX/My-Call highlight
-        // colors renderDecodeList applies) lives in this same bottom row, not inside the Filtering
-        // tab -- see activity_main.xml's own note on both widgets.
+        // colors renderDecodeList applies) lives in rxtx_freq_row.xml, not inside the Filtering
+        // tab -- see that file's own note (confirmed live against the real app on the Quadra).
         CheckBox cbFiltering = findViewById(R.id.cbFiltering);
         cbFiltering.setChecked(StationSettings.filteringEnabled(this));
         cbFiltering.setOnCheckedChangeListener((button, checked) -> {

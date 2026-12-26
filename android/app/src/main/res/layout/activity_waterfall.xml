@@ -42,23 +42,41 @@
             android:text="X" />
     </LinearLayout>
 
+    <!-- Real app's m_ScalePixmap: a fixed-height white frequency scale (not weighted, since
+         it's a thin label strip, not part of the graph's own vertical space), missing from
+         this port entirely before this fix. See RulerView's own comment. -->
+    <com.wsjtz.android.RulerView
+        android:id="@+id/rulerView"
+        android:layout_width="match_parent"
+        android:layout_height="22dp" />
+
     <com.wsjtz.android.SpectrumCurveView
         android:id="@+id/spectrumCurveView"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="30" />
+        android:layout_weight="15" />
 
     <com.wsjtz.android.WaterfallView
         android:id="@+id/waterfallView"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="70" />
+        android:layout_weight="35" />
 
+    <!-- android:maxHeight has no effect on ScrollView (the base framework widget never reads
+         it in onMeasure, only a few widgets like ImageView honor it), so the controls panel
+         used to measure to its full, uncapped content height regardless of screen size, which
+         on a short (landscape) screen routinely exceeded the whole available height, leaving
+         zero room for spectrumCurveView/waterfallView above: confirmed live via uiautomator,
+         the ScrollView's bounds filled 100% of the space below the top bar on a 1600x720
+         landscape screen, with the graph views measuring to 0dp. Giving it a weight instead
+         (sharing the same weight system as the two graph views, instead of a hard dp cap that
+         was silently ignored) guarantees the graph always gets its share on any screen size;
+         the controls themselves just become scrollable within their own share. -->
     <ScrollView
         android:id="@+id/waterfallControlsScroll"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:maxHeight="260dp"
+        android:layout_height="0dp"
+        android:layout_weight="50"
         android:background="#1A1A1A">
         <LinearLayout
             android:id="@+id/waterfallControlsContainer"

@@ -60,13 +60,25 @@
 
         <include layout="@layout/call_info_panel" />
 
-        <!-- Band (real app: the band combo box + frequency readout that sits
-             directly below Band Activity, bottom-left of the main window:
-             same spot here). Picks the standard FT8/FT4 calling frequency
-             for the chosen band, retunes the rig via CAT if one's connected
+        <!-- Band (real app: bandComboBox + readFreq + labDialFreq + labUTC, the
+             combo box/rig-status dot/frequency readout/clock that sits directly
+             below Band Activity, bottom-left of the main window: same spot
+             here). Picks the standard FT8/FT4 calling frequency for the chosen
+             band, retunes the rig via CAT if one's connected
              (RigManager.setFrequencyAsync: audio only otherwise, same
              "proceed without a rig" treatment as PTT), and tags the Band
-             field for ADIF logging. -->
+             field for ADIF logging. readFreqStatus (real app: readFreq) is a
+             real rig-control-health dot, just simplified to two states
+             (green = RigManager.isConnected(), white/"?" = not connected)
+             rather than the real app's green/orange/red/white four-state CAT
+             health machine, which this port has no equivalent diagnostic for;
+             tapping it re-checks the connection. labDialFreq/labUTC
+             (bandDialFreqText/bandUtcClockText) are real app's own yellow-on-
+             black LCD-style labels, not a port invention - confirmed via
+             widgets/mainwindow.ui's styleSheet (color: yellow; background-
+             color: black). An earlier version of this row had a single
+             white-on-black box and no clock or status dot at all: wrong on
+             all three counts. -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -77,6 +89,18 @@
                 android:id="@+id/bandSpinner"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content" />
+            <Button
+                android:id="@+id/readFreqStatus"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginStart="6dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:text="?"
+                android:textSize="10sp"
+                android:textColor="#000000"
+                android:background="@drawable/status_dot_default" />
             <TextView
                 android:id="@+id/bandDialFreqText"
                 android:layout_width="0dp"
@@ -84,9 +108,21 @@
                 android:layout_weight="1"
                 android:layout_marginStart="8dp"
                 android:background="#000000"
-                android:textColor="#FFFFFF"
+                android:textColor="#FFFF00"
                 android:fontFamily="monospace"
                 android:gravity="center"
+                android:textSize="13sp" />
+            <TextView
+                android:id="@+id/bandUtcClockText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:background="#000000"
+                android:textColor="#FFFF00"
+                android:fontFamily="monospace"
+                android:gravity="center"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
                 android:textSize="13sp" />
         </LinearLayout>
 
@@ -178,6 +214,7 @@
 
     <include layout="@layout/qso_tabs" />
     <include layout="@layout/wspr_controls" />
+    <include layout="@layout/rxtx_freq_row" />
 
     <!-- DX Call (real app: ui->dxCallEntry): confirmed via linux-main.png,
          this row sits directly under Rx Frequency's own Tx1-6/tabs area

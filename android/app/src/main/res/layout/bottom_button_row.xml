@@ -122,16 +122,5 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
             android:text="Mini" />
-
-        <!-- Real app (mainwindow.ui): cb_filtering lives in this same bottom row (next to
-             Reset WD/Band Now, which this port doesn't have yet), not inside the Filtering
-             tab's own content area: that tab is a separate page of New/New-on-band/
-             Continents/LOTW Only criteria this port hasn't built yet (see qsoFilteringPage). -->
-        <CheckBox
-            android:id="@+id/cbFiltering"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:text="Filtering" />
     </LinearLayout>
 </HorizontalScrollView>
