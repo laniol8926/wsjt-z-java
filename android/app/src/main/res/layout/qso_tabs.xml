@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Real app's L_tabWidget 9 real tabs (Standard/Fox-Hound renamed from the real app's bare
-     "1"/"2" labels for clarity; Filtering/Prefixes/States/Ignore/Alerts/Others keep the real
-     app's own names verbatim). Only Standard/Filtering/Ignore/Alerts/Others have real wired
-     content; Fox/Hound, Prefixes, and States are present but inert (no Fox/Hound backend yet,
-     no per-band prefix-availability table, no per-QSO US-state data source), same "shape
-     present, some wired, some not" pattern used throughout this app. Shared by both portrait
-     and landscape activity_main layouts via include. -->
+<!-- Real app's L_tabWidget, 9 tabs, confirmed via widgets/mainwindow.ui: the first three are
+     literally titled "1"/"2"/"3" (not renamed for clarity - an earlier version of this port
+     relabeled them Standard/Fox-Hound/Advanced, which the user flagged as wrong), followed by
+     Filtering/Prefixes/States/Ignore/Alerts/Others verbatim. Only tab 1 ("1", this port's
+     qsoStandardPage id)/Filtering/Ignore/Alerts/Others have real wired content; tab 2 ("2",
+     Fox/Hound), tab 3 ("3", Advanced), Prefixes, and States are present but inert (no Fox/Hound
+     backend yet, no per-band prefix-availability table, no per-QSO US-state data source), same
+     "shape present, some wired, some not" pattern used throughout this app. Shared by both
+     portrait and landscape activity_main layouts via include. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/qsoTabsContainer"
@@ -34,15 +36,15 @@
         <com.google.android.material.tabs.TabItem
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Standard" />
+            android:text="1" />
         <com.google.android.material.tabs.TabItem
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Fox/Hound" />
+            android:text="2" />
         <com.google.android.material.tabs.TabItem
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Advanced" />
+            android:text="3" />
         <com.google.android.material.tabs.TabItem
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

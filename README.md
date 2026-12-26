@@ -4057,6 +4057,69 @@ need a fully custom tab item layout instead of `TabItem`/
 `tabTextAppearance`, left for later since the strip now fits
 comfortably alongside everything below it.
 
+### Pwr sidebar was two misplaced horizontal rows, Monitor/Enable Tx/Tune used the wrong font, and the QSO tab labels were renamed when they shouldn't have been
+
+Three more things the user flagged by screenshot comparison against the real
+app, fixed together:
+
+**Pwr slider in the wrong place.** This port had split the real app's single
+Pwr control into two separate horizontal rows: an "RF Pwr" row under Band
+Activity's own controls (comment claimed "real app has no direct
+equivalent" -- wrong), and a "Pwr" row (just the read-only meter) between
+Rx Frequency's controls and the QSO tabs. Checked `widgets/mainwindow.ui`
+directly: both widgets are real. `verticalLayout_3` (grid row 0, column 1,
+to the right of the Band Activity/Rx Frequency splitter) stacks `label_16`
+("Pwr") + `outAttenuation` (a real adjustable QSlider, "Adjust Tx audio
+level", this port's `rfPowerSlider`) + `signal_meter_widget` (the read-only
+Rx level meter, this port's `signalMeter`) as one narrow, fixed-width
+vertical column at the window's top-right corner -- not two rows tucked
+under different panes. New shared `pwr_sidebar.xml` (included from both
+portrait and landscape `activity_main.xml`) holds all three widgets
+vertically, with the SeekBar/ProgressBar each rotated 270 degrees inside a
+fixed-size `FrameLayout` (the standard Android trick for a vertical slider,
+since neither widget has a built-in vertical style pre-API 26). Portrait's
+decode-splitter box (`layout_weight="5"`) is now wrapped in a horizontal
+row alongside this sidebar instead of being a bare vertical child of the
+root layout, so the sidebar sits to the right of the whole stacked
+Band Activity/Rx Frequency column, matching linux-main.png; landscape adds
+it as a third column next to the existing two. `pwrRow`'s id now lives on
+the sidebar's outer container, so `MainActivity#applyMiniMode`'s existing
+visibility toggle still hides label+slider+meter as one group, matching the
+real `on_cbMini_toggled()` (which hides `label_16`/`outAttenuation`/
+`signal_meter_widget` together too) -- and now actually hides
+`rfPowerSlider`, which the old split layout never did.
+
+**Monitor/Enable Tx/Tune fonts didn't match the rest of the button row.**
+These three are `ToggleButton`s (for the checked-state background-color
+swap), and `ToggleButton` is not one of the widgets AppCompat's
+`LayoutInflater` Factory2 hook auto-replaces at inflate time (unlike
+`Button`/`CheckBox`/`RadioButton`/`EditText`/`Spinner`), so it never picked
+up the app's `Compact*` theme styling and kept rendering with the platform
+default toggle-button font/padding, visibly inconsistent next to the flat
+`Button`/`CheckBox` controls around it. Fixed by setting
+`style="@style/CompactButton"` directly on each `ToggleButton` (also on the
+inert, hidden `pbBestSP`, for consistency) -- each one's explicit
+`android:background` override (the green/red checked-state drawable) is
+unaffected, since that was already set directly and isn't part of the
+style.
+
+**QSO tab labels were wrong.** An earlier version of this port renamed the
+real app's first three tabs from their literal titles "1"/"2"/"3" to
+"Standard"/"Fox/Hound"/"Advanced" "for clarity" -- the user caught this by
+comparing against the real app directly. Confirmed via
+`widgets/mainwindow.ui`: the real `tabWidget`'s titles are literally
+`1`/`2`/`3`/`Filtering`/`Prefixes`/`States`/`Ignore`/`Alerts`/`Others`, no
+renaming. `qso_tabs.xml`'s `TabItem`s now use the literal numbers; nothing
+else changed, since `MainActivity` already selects tabs by index, not by
+title text.
+
+Verified live in both orientations: screenshots show the Pwr sidebar
+correctly positioned at the top-right in portrait and landscape, with the
+slider/meter both functional (92% test value shown, rotated correctly);
+Monitor/Enable Tx/Tune now visually match Log QSO/Stop/Erase/Decode/Halt
+Tx's font; the tab strip reads "1 2 3 Filtering Prefixes States Ignore
+Alerts Others". No crashes in logcat.
+
 ## Building
 
 ```

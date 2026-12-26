@@ -39,6 +39,7 @@
 
         <ToggleButton
             android:id="@+id/btnMonitor"
+            style="@style/CompactButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textOn="Monitor"
@@ -61,6 +62,7 @@
 
         <ToggleButton
             android:id="@+id/pbBestSP"
+            style="@style/CompactButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textOn="Best S+P"
@@ -78,6 +80,7 @@
 
         <ToggleButton
             android:id="@+id/btnEnableTx"
+            style="@style/CompactButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textOn="Enable Tx"
@@ -92,6 +95,7 @@
 
         <ToggleButton
             android:id="@+id/btnTune"
+            style="@style/CompactButton"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:textOn="Tune"

@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Real app's Pwr column (widgets/mainwindow.ui's verticalLayout_3: label_16
+     "Pwr" + outAttenuation [Tx audio level slider] + signal_meter_widget [Rx
+     audio level meter], stacked vertically in one narrow fixed-width column
+     to the right of the Band Activity/Rx Frequency splitter - confirmed via
+     linux-main.png, this is one vertical strip at the window's top-right
+     corner, not two separate horizontal rows tucked under each decode pane
+     the way an earlier version of this port had it (one under Band Activity
+     labeled "RF Pwr", one under Rx Frequency labeled "Pwr"). outAttenuation
+     is a real adjustable control (Tx audio output level, inverted 0-450 in
+     the real app; this port exposes it as rfPowerSlider, a plain 0-100%
+     slider, see MainActivity's own simplification comment where it's wired).
+     This port also drives it through RigManager.setPowerPercentAsync
+     (RIG_LEVEL_RFPOWER) when a Hamlib rig is connected - the two hand-rolled
+     CAT dialects have no power-level command at all, so it's a no-op
+     (confirmed via a Toast) without one. signal_meter_widget is a read-only
+     Rx level meter (signalMeter here).
+     Both get rotated -90/270 via the standard Android vertical-SeekBar/
+     ProgressBar trick (neither widget has a built-in vertical style pre-API
+     26): each one's pre-rotation width/height are swapped, then it sits
+     inside a FrameLayout fixed to its POST-rotation footprint so the
+     rotated bar doesn't spill outside its reserved space. Hidden together
+     under View > Mini, matching the real on_cbMini_toggled() (which toggles
+     label_16/outAttenuation/signal_meter_widget as one group too): see
+     MainActivity#applyMiniMode, which hides this whole container by its
+     pwrRow id. Shared by both portrait and landscape activity_main layouts
+     via include. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/pwrRow"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:gravity="center_horizontal"
+    android:paddingTop="4dp"
+    android:paddingStart="4dp"
+    android:paddingEnd="4dp">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Pwr" />
+
+    <FrameLayout
+        android:layout_width="24dp"
+        android:layout_height="130dp"
+        android:layout_marginTop="4dp">
+        <SeekBar
+            android:id="@+id/rfPowerSlider"
+            android:layout_width="130dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center"
+            android:rotation="270"
+            android:max="100" />
+    </FrameLayout>
+
+    <TextView
+        android:id="@+id/rfPowerText"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:textSize="12sp"
+        android:gravity="center" />
+
+    <FrameLayout
+        android:layout_width="24dp"
+        android:layout_height="90dp"
+        android:layout_marginTop="4dp">
+        <ProgressBar
+            android:id="@+id/signalMeter"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="90dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center"
+            android:rotation="270"
+            android:max="100"
+            android:progress="0" />
+    </FrameLayout>
+</LinearLayout>

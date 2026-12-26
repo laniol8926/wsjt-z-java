@@ -16,11 +16,20 @@
          height that's modest in tall portrait becomes disproportionately
          large in landscape's much shorter total height. Tx1-6 is
          informational, so it gets the remaining 1/6 and scrolls
-         internally for whatever doesn't fit in that share. -->
+         internally for whatever doesn't fit in that share. Wrapped in a
+         horizontal row with the Pwr sidebar (see pwr_sidebar.xml): confirmed
+         via linux-main.png, the real app's Pwr column sits to the right of
+         the whole decode splitter, not tucked inside it or below it. -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="5"
+        android:orientation="horizontal">
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="1"
         android:orientation="vertical">
 
         <TextView
@@ -79,38 +88,6 @@
                 android:fontFamily="monospace"
                 android:gravity="center"
                 android:textSize="13sp" />
-        </LinearLayout>
-
-        <!-- RF Pwr (real app has no direct equivalent: WSJT-X itself has no
-             Tx-power UI; this is the manual control "Remember power settings
-             by band" (Settings > Audio) needs something to actually remember.
-             Hamlib-only: RigManager.setPowerPercentAsync, RIG_LEVEL_RFPOWER;
-             the two hand-rolled CAT dialects have no power-level command at
-             all, so this row is a no-op (confirmed via a Toast) without a
-             Hamlib rig connected. -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingTop="2dp"
-            android:gravity="center_vertical">
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="RF Pwr" />
-            <SeekBar
-                android:id="@+id/rfPowerSlider"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:layout_marginStart="8dp"
-                android:max="100" />
-            <TextView
-                android:id="@+id/rfPowerText"
-                android:layout_width="40dp"
-                android:layout_height="wrap_content"
-                android:gravity="end"
-                android:textSize="12sp" />
         </LinearLayout>
 
         <!-- Auto CQ / Auto Call / Hold Tx Freq / Tx even-1st (real app:
@@ -193,30 +170,10 @@
         </ScrollView>
     </LinearLayout>
 
-    <!-- Pwr meter (real app: signal_meter_widget, a vertical slider next to
-         the QSO controls grid). Hidden together with the QSO controls group
-         below under View - Mini, same grouping as on_cbMini_toggled(). -->
-    <LinearLayout
-        android:id="@+id/pwrRow"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingStart="4dp"
-        android:paddingEnd="4dp"
-        android:gravity="center_vertical">
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Pwr" />
-        <ProgressBar
-            android:id="@+id/signalMeter"
-            style="?android:attr/progressBarStyleHorizontal"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_marginStart="8dp"
-            android:max="100"
-            android:progress="0" />
+        <!-- Pwr sidebar (label_16/outAttenuation/signal_meter_widget): see
+             pwr_sidebar.xml's own comment and this file's comment above the
+             decode-splitter row this is now wrapped alongside. -->
+        <include layout="@layout/pwr_sidebar" />
     </LinearLayout>
 
     <include layout="@layout/qso_tabs" />

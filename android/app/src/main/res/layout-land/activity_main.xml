@@ -21,8 +21,13 @@
      Rx Frequency in one left column with Tx1-6 in an unrelated right
      column, then by fixing that but leaving Auto CQ/DX Call as one
      full-width row below both columns instead of splitting each into its
-     own column). Same view ids as the portrait layout throughout -
-     MainActivity doesn't need to know which one is active. -->
+     own column). A third, narrow Pwr sidebar sits to the right of both
+     columns (see pwr_sidebar.xml) - the real app's Pwr label/outAttenuation/
+     signal_meter_widget are their own fixed-width column at the window's
+     top-right corner, not rows tucked under either decode pane, which an
+     earlier version of this layout got wrong a third way. Same view ids as
+     the portrait layout throughout - MainActivity doesn't need to know
+     which one is active. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -96,32 +101,6 @@
                     android:fontFamily="monospace"
                     android:gravity="center"
                     android:textSize="13sp" />
-            </LinearLayout>
-
-            <!-- RF Pwr: see portrait layout's comment. -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:paddingTop="2dp"
-                android:gravity="center_vertical">
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="RF Pwr" />
-                <SeekBar
-                    android:id="@+id/rfPowerSlider"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginStart="8dp"
-                    android:max="100" />
-                <TextView
-                    android:id="@+id/rfPowerText"
-                    android:layout_width="40dp"
-                    android:layout_height="wrap_content"
-                    android:gravity="end"
-                    android:textSize="12sp" />
             </LinearLayout>
 
             <!-- Auto CQ / Auto Call / Hold Tx Freq / Tx even-1st: see
@@ -203,33 +182,6 @@
                     android:textSize="11sp" />
             </ScrollView>
 
-            <!-- Pwr meter (real app: signal_meter_widget, a vertical slider
-                 next to the QSO controls grid). Hidden together with the
-                 QSO controls group below under View - Mini, same grouping
-                 as on_cbMini_toggled(). -->
-            <LinearLayout
-                android:id="@+id/pwrRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal"
-                android:paddingStart="4dp"
-                android:paddingEnd="4dp"
-                android:gravity="center_vertical">
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Pwr" />
-                <ProgressBar
-                    android:id="@+id/signalMeter"
-                    style="?android:attr/progressBarStyleHorizontal"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:layout_marginStart="8dp"
-                    android:max="100"
-                    android:progress="0" />
-            </LinearLayout>
-
             <include layout="@layout/qso_tabs" />
             <include layout="@layout/wspr_controls" />
 
@@ -291,6 +243,11 @@
                 </LinearLayout>
             </HorizontalScrollView>
         </LinearLayout>
+
+        <!-- Pwr sidebar (label_16/outAttenuation/signal_meter_widget): a third,
+             narrow fixed-width column to the right of both decode columns -
+             confirmed via linux-main.png, see pwr_sidebar.xml's own comment. -->
+        <include layout="@layout/pwr_sidebar" />
     </LinearLayout>
 
     <!-- Bottom control row: same full-width horizontal-scroll strip as
