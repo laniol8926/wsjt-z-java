@@ -212,6 +212,10 @@ public final class MainActivity extends AppCompatActivity {
     // tab's own New-on-band criteria below, which does need the per-band breakdown.
     private final Set<String> workedCalls = new HashSet<>();
     private final Set<String> workedGrids = new HashSet<>();
+    // Real app: MainWindow::updateQsoCounter() -- qso_new resets to 0 each run and counts only
+    // QSOs logged this session, while qso_total is the all-time count from the ADIF log. The
+    // status bar reads "<new> New / <total> Total".
+    private int sessionNewQsoCount = 0;
     // Built alongside workedCalls -- Settings/General's "Show DXCC, grid, and
     // worked-before status": DXCC entity names already in the log, keyed by
     // CtyDatabase.lookup()'s own entity_name.
@@ -1102,7 +1106,7 @@ public final class MainActivity extends AppCompatActivity {
             workedIndex.add(qso.call, qso.grid, record, qso.band, qso.mode);
         }
         if (statusQsoCount != null) {
-            statusQsoCount.setText("QSO: " + qsos.size());
+            statusQsoCount.setText(sessionNewQsoCount + " New / " + qsos.size() + " Total");
         }
         if (dxCallEditText != null && dxGridEditText != null) {
             updateCallInfo(dxCallEditText.getText().toString(), dxGridEditText.getText().toString());
@@ -1295,6 +1299,7 @@ public final class MainActivity extends AppCompatActivity {
                             StationSettings.myCall(this), StationSettings.myGrid(this),
                             startCal.getTime(), endCal.getTime(), name, txPower, comments,
                             operatorCall, propMode, exchSent, exchRcvd);
+                    sessionNewQsoCount++;
                     refreshWorkedIndex();
                     renderBandActivity();
                     Toast.makeText(this, "Logged " + call, Toast.LENGTH_SHORT).show();
@@ -2179,13 +2184,13 @@ public final class MainActivity extends AppCompatActivity {
 
     private List<MenuBarController.Entry> buildViewMenu() {
         return Arrays.asList(
-                action("Waterfall...", () -> startActivity(new Intent(this, WaterfallActivity.class))),
-                action("Astronomical data...", () -> AstroActivity.launch(this,
+                action("Waterfall", () -> startActivity(new Intent(this, WaterfallActivity.class))),
+                action("Astronomical data", () -> AstroActivity.launch(this,
                         currentBand == null ? 144_000_000L : currentBand.dialHzFor(currentMode) + currentRxFrequencyHz,
                         currentBand == null ? 144_000_000L : currentBand.dialHzFor(currentMode) + currentRxFrequencyHz,
                         dxGridEditText.getText().toString().trim())),
                 disabled("Message averaging"),
-                disabled("QSYMessage Creator"),
+                disabled("QSY Message Creator"),
                 disabled("QSY Monitor"),
                 checkable("Enable QSY Popups", false, false, () -> {
                 }),
@@ -2193,7 +2198,7 @@ public final class MainActivity extends AppCompatActivity {
                 disabled("Fast Graph"),
                 action("Contest log", () -> CabrilloLogActivity.launch(this)),
                 disabled("Fox log"),
-                action("Color highlighting scheme...", () -> {
+                action("Color highlighting scheme", () -> {
                     Intent intent = new Intent(this, SettingsActivity.class);
                     intent.putExtra(SettingsActivity.EXTRA_OPEN_TAB, SettingsActivity.TAB_COLORS);
                     startActivity(intent);
@@ -2243,7 +2248,6 @@ public final class MainActivity extends AppCompatActivity {
     private List<MenuBarController.Entry> buildModeMenu() {
         return Arrays.asList(
                 modeEntry("FST4"), modeEntry("FT4"), modeEntry("FT2"), modeEntry("FT8"),
-                separator(),
                 modeEntry("JT4"), modeEntry("JT9"), modeEntry("JT65"), modeEntry("Q65"),
                 separator(),
                 modeEntry("MSK144"),
@@ -2360,7 +2364,7 @@ public final class MainActivity extends AppCompatActivity {
                 disabled("Measure reference spectrum"),
                 separator(),
                 disabled("Measure phase response"),
-                disabled("Equalization tools..."),
+                disabled("Equalization tools ..."),
                 separator(),
                 checkable("Execute frequency calibration cycle", false, false, () -> {
                 }),

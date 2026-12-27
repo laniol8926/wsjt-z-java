@@ -4421,6 +4421,66 @@ already intentionally ported as a flat list + action sheet in
 for a cascading flyout that doesn't fit a phone's width), left as-is.
 Builds clean, `testDebugUnitTest` passes, no crashes in logcat.
 
+### Follow-up fixes: still not identical after the menu bar row
+
+The user pushed again: "still not identical", pointing back at the same
+menu-bar-row comparison. A second, more careful direct comparison
+(real app resized larger via `xdotool windowsize` so more of the UI was
+visible at once, screenshotted and cropped region-by-region against
+fresh Android screenshots, with every menu's exact text cross-checked
+against `mainwindow.ui`'s `<action>`/`<string>` properties rather than
+relying on screenshots alone for menu text) found six more concrete,
+fixable gaps:
+
+1. **The "Call" field next to the DX callsign entry was labeled "DX
+   Call"**; the real `.ui`'s label right next to `dxCallEntry` is a
+   plain, unnamed `QLabel` (name "label") whose text is just "Call " --
+   "DX Call" is a different widget (`label_7`) used elsewhere. Fixed in
+   both the portrait and landscape layouts.
+2. **The decode table's column header lost its wide inter-column
+   spacing** ("UTC dB DT Freq Message" instead of "UTC   dB   DT Freq
+   Message"): Android's resource compiler silently collapses runs of
+   literal spaces in a `strings.xml` value down to one space, destroying
+   the real app's `"UTC   dB   DT Freq    " + tr("Message")` alignment
+   even though the string *looked* right in the source file. Fixed by
+   `\u0020`-escaping each space so aapt can't collapse them.
+3. **Three View-menu items carried an invented "..." that the real app's
+   action text doesn't have**: "Waterfall...", "Astronomical data...",
+   and "Color highlighting scheme..." all trimmed to drop the ellipsis,
+   confirmed against `actionWide_Waterfall`/`actionAstronomical_data`/
+   `actionColors`'s own `<string>` properties.
+4. **"QSYMessage Creator" was missing a space**: the real action is
+   literally named `actionQSYMessage_Creator` (no underscore in the
+   name), but its displayed text property is "QSY Message Creator" --
+   fixed to match the displayed text, not the internal Qt object name.
+5. **The Mode menu had an extra separator between FT8 and JT4** that
+   doesn't exist in `mainwindow.ui`'s `menuMode` (FST4/FT4/FT2/FT8 and
+   JT4/JT9/JT65/Q65 are all one unbroken group; the first real separator
+   comes right before MSK144). Removed it.
+6. **The status bar's QSO counter read "QSO: 496"** instead of the real
+   app's `qso_count` label format, `"%1 New / %2 Total"` (session-new
+   count vs. all-time log total, from `MainWindow::updateQsoCounter()`).
+   Added a `sessionNewQsoCount` field incremented once per logged QSO
+   this run (matching `qso_new`'s own reset-to-0-per-launch semantics)
+   and reformatted the label to `"<new> New / <total> Total"`.
+
+Also re-verified against `mainwindow.ui`/`mainwindow.cpp` directly
+(not just screenshots) that the Decode, Save, and Tools menus' text
+already matched exactly except for one Tools-menu spacing nit
+("Equalization tools..." -> "Equalization tools ...", matching the
+real action's trailing-space-before-ellipsis text), and that the
+status bar's other segments (tx_status_label, config_label, mode_label,
+ndecodes_label, labAz, progressBar, watchdog_label) were already
+correctly ported, including `labDate`/`statusDate` staying permanently
+blank in both apps (the real `labDate` is never actually populated
+anywhere in `mainwindow.cpp` either -- a dead placeholder in the
+original app, faithfully a dead placeholder here too).
+
+Verified live on-device after each round: builds clean, `testDebugUnitTest`
+passes, no crashes in logcat, and the View/Mode menus' corrected text and
+the status bar's new "N New / M Total" readout were confirmed via fresh
+screenshots against the running app.
+
 ## Building
 
 ```

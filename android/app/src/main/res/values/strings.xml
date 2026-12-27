@@ -3,6 +3,11 @@
     <string name="app_name">WSJT-Z</string>
     <string name="band_activity_title">Band Activity</string>
     <string name="rx_frequency_title">Rx Frequency</string>
-    <string name="decode_headings">UTC   dB   DT Freq    Message</string>
+    <!-- Literal repeated spaces (not just 1) matching mainwindow.cpp's
+         setText("UTC   dB   DT Freq    " + tr("Message")). Must be
+         \u0020-escaped: aapt collapses runs of plain XML whitespace down
+         to a single space, which silently destroyed this column alignment
+         until found by direct pixel comparison against the real app. -->
+    <string name="decode_headings">UTC\u0020\u0020\u0020dB\u0020\u0020\u0020DT Freq\u0020\u0020\u0020\u0020Message</string>
     <string name="not_yet_implemented">Not yet implemented</string>
 </resources>
