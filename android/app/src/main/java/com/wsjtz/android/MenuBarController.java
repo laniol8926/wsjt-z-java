@@ -26,15 +26,17 @@ final class MenuBarController {
         final String title;
         final boolean separator;
         final boolean checkable;
+        final boolean radio;
         final boolean checked;
         final boolean enabled;
         final Runnable action;
         final List<Entry> submenu;
 
-        private Entry(String title, boolean separator, boolean checkable, boolean checked, boolean enabled, Runnable action, List<Entry> submenu) {
+        private Entry(String title, boolean separator, boolean checkable, boolean radio, boolean checked, boolean enabled, Runnable action, List<Entry> submenu) {
             this.title = title;
             this.separator = separator;
             this.checkable = checkable;
+            this.radio = radio;
             this.checked = checked;
             this.enabled = enabled;
             this.action = action;
@@ -42,27 +44,35 @@ final class MenuBarController {
         }
 
         static Entry action(String title, Runnable action) {
-            return new Entry(title, false, false, false, true, action, null);
+            return new Entry(title, false, false, false, false, true, action, null);
         }
 
         static Entry disabled(String title) {
-            return new Entry(title, false, false, false, false, null, null);
+            return new Entry(title, false, false, false, false, false, null, null);
         }
 
         static Entry checkable(String title, boolean checked, Runnable onToggle) {
-            return new Entry(title, false, true, checked, true, onToggle, null);
+            return new Entry(title, false, true, false, checked, true, onToggle, null);
         }
 
         static Entry checkable(String title, boolean enabled, boolean checked, Runnable onToggle) {
-            return new Entry(title, false, true, checked, enabled, onToggle, null);
+            return new Entry(title, false, true, false, checked, enabled, onToggle, null);
+        }
+
+        /** One member of a mutually-exclusive set (Mode, Configurations, a radioGroup(...)): the
+         * real app renders these as a QActionGroup, a left-side bullet marking the active one, not
+         * an independent checkbox. Android's own exclusive menu group is the closest native match
+         * (a right-side radio dot instead of a checkbox) -- see MenuBarController.show(). */
+        static Entry radio(String title, boolean checked, Runnable onSelect) {
+            return new Entry(title, false, true, true, checked, true, onSelect, null);
         }
 
         static Entry submenu(String title, List<Entry> items) {
-            return new Entry(title, false, false, false, true, null, items);
+            return new Entry(title, false, false, false, false, true, null, items);
         }
 
         static Entry separator() {
-            return new Entry("", true, false, false, false, null, null);
+            return new Entry("", true, false, false, false, false, null, null);
         }
     }
 
@@ -71,14 +81,16 @@ final class MenuBarController {
         Menu menu = popup.getMenu();
         Map<MenuItem, Entry> byItem = new HashMap<>();
         int id = 0;
+        final int plainGroup = 0;
+        final int radioGroup = 1;
         for (Entry entry : entries) {
             if (entry.separator) {
                 // PopupMenu has no divider primitive -- a disabled dashed row is the closest stand-in.
-                menu.add(0, id++, Menu.NONE, "\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500").setEnabled(false);
+                menu.add(plainGroup, id++, Menu.NONE, "\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500").setEnabled(false);
                 continue;
             }
             String title = entry.submenu != null ? entry.title + "  \u25B8" : entry.title;
-            MenuItem item = menu.add(0, id++, Menu.NONE, title);
+            MenuItem item = menu.add(entry.radio ? radioGroup : plainGroup, id++, Menu.NONE, title);
             item.setEnabled(entry.enabled);
             if (entry.checkable) {
                 item.setCheckable(true);
@@ -86,6 +98,9 @@ final class MenuBarController {
             }
             byItem.put(item, entry);
         }
+        // Real app's QActionGroup-exclusive sets (Mode, Configurations, a radioGroup(...)) render
+        // as a single-select radio button, not an independent checkbox for each item.
+        menu.setGroupCheckable(radioGroup, true, true);
         popup.setOnMenuItemClickListener(item -> {
             Entry entry = byItem.get(item);
             if (entry == null) {

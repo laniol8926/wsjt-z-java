@@ -73,6 +73,7 @@ import java.util.function.Supplier;
 import static com.wsjtz.android.MenuBarController.Entry.action;
 import static com.wsjtz.android.MenuBarController.Entry.checkable;
 import static com.wsjtz.android.MenuBarController.Entry.disabled;
+import static com.wsjtz.android.MenuBarController.Entry.radio;
 import static com.wsjtz.android.MenuBarController.Entry.separator;
 import static com.wsjtz.android.MenuBarController.Entry.submenu;
 
@@ -2103,7 +2104,7 @@ public final class MainActivity extends AppCompatActivity {
         for (String[] pair : labelsAndValues) {
             String label = pair[0];
             String value = pair[1];
-            items.add(checkable(label, value.equals(current), () -> StationSettings.setMenuChoice(this, key, value)));
+            items.add(radio(label, value.equals(current), () -> StationSettings.setMenuChoice(this, key, value)));
         }
         return items;
     }
@@ -2114,7 +2115,7 @@ public final class MainActivity extends AppCompatActivity {
                 disabled("Open next in directory"),
                 disabled("Decode remaining files in directory"),
                 separator(),
-                disabled("Delete all *.wav && *.c2 files in SaveDir"),
+                disabled("Delete all *.wav & *.c2 files in SaveDir"),
                 disabled("Erase ALL.TXT"),
                 action("Erase wsjtx_log.adi", this::confirmEraseLog),
                 disabled("Erase WSPR hashtable"),
@@ -2166,7 +2167,7 @@ public final class MainActivity extends AppCompatActivity {
         List<MenuBarController.Entry> entries = new ArrayList<>();
         String current = MultiSettings.currentName(this);
         for (String name : MultiSettings.allNames(this)) {
-            entries.add(checkable(name, name.equals(current), () -> {
+            entries.add(radio(name, name.equals(current), () -> {
                 MultiSettings.selectConfiguration(this, name);
                 recreate();
             }));
@@ -2256,7 +2257,7 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private MenuBarController.Entry modeEntry(String mode) {
-        return checkable(mode, mode.equals(currentMode), () -> {
+        return radio(mode, mode.equals(currentMode), () -> {
             // Real app's WSPR_config(): switches controls_stack_widget's page for every mode
             // change, engine-backed or not -- the control panel swap itself is real UI behavior,
             // independent of whether this port's capture pipeline can actually decode the mode.

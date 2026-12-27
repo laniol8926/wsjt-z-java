@@ -4378,6 +4378,49 @@ Further live walkthrough of the rebuilt General tab turned up more gaps:
 Verified live in both portrait and landscape: builds clean,
 `testDebugUnitTest` passes, no crashes in logcat.
 
+### Follow-up fixes: the menu bar row itself didn't match the real app
+
+The user's next complaint zoomed out further: even the top menu bar row
+(File/Configurations/View/Mode/Decode/Save/Tools/Help) -- the very first
+thing visible in the window -- didn't match the real app. Screenshotting
+the actual running WSJT-Z on the Quadra directly (`import -window`)
+confirmed concrete, fixable gaps, not just a vague feel:
+
+1. **The menu bar overflowed and required a horizontal swipe to reach
+   "Tools"/"Help" at all**, something the real app's own menu bar never
+   needs (its 8 items always fit in well under half its window's width).
+   `MenuBarLabel`'s text size/padding (13sp, 10dp) was simply too large
+   for a real phone's width. Tightened to 11sp/5dp so all 8 items fit on
+   one line without scrolling on this device's actual 384dp-wide
+   portrait screen, matching the real app's own "never needs to scroll"
+   behavior. Added the thin separator line below the bar visible in the
+   real screenshot.
+2. **The Band Activity/Rx Frequency column header read "...Freq Dr"**;
+   the real app's header (confirmed in `mainwindow.cpp`) reads
+   "...Freq    Message" -- "Dr" doesn't appear in this header at all.
+   Fixed the string.
+3. **File > "Delete all *.wav && *.c2 files in SaveDir" showed a literal
+   double ampersand**; the real `.ui` source's `&amp;&amp;` is Qt's own
+   escape for a literal single `&` in menu text (single `&` is the
+   mnemonic marker), so the real menu displays it with one `&`. Fixed to
+   match.
+4. **Mode, Configurations, and radioGroup(...)'s mutually-exclusive
+   choices rendered as independent checkboxes**, when the real app's
+   `QActionGroup`-exclusive menus show a single left-side bullet marking
+   the active choice. Added a genuine `radio` entry kind to
+   `MenuBarController` (its own exclusive Android menu group, rendering
+   native radio dots instead of checkboxes) and switched Mode/
+   Configurations/radioGroup to use it.
+
+Verified live: screenshotted the real app's File/Help/Configurations
+menus directly and compared line-by-line; Help and File already matched
+exactly. Configurations' per-profile Switch To/Clone/Clone
+Into/Reset/Rename/Delete flyout was confirmed in `MultiSettings.cpp` --
+already intentionally ported as a flat list + action sheet in
+`ConfigurationsActivity` (documented there as the touch-friendly stand-in
+for a cascading flyout that doesn't fit a phone's width), left as-is.
+Builds clean, `testDebugUnitTest` passes, no crashes in logcat.
+
 ## Building
 
 ```

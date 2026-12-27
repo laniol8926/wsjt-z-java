@@ -151,16 +151,21 @@
     </style>
 
     <!-- Real mainwindow.ui's menu bar labels (File/View/Mode/...): plain black-on-grey like a
-         stock Qt/Linux menu bar, not Android's colored Material toolbar look. -->
+         stock Qt/Linux menu bar, not Android's colored Material toolbar look. Real app's own menu
+         bar is a thin, compact native QMenuBar that ALWAYS fits all 8 items on one line with no
+         scrolling at all: confirmed by screenshotting the actual running app (its 8-item row
+         uses well under half its window's width). Sized here to match that density as closely as
+         a touchable phone UI reasonably can, so the row fits without scrolling on real device
+         widths too, not just a desktop window. -->
     <style name="MenuBarLabel">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:paddingStart">10dp</item>
-        <item name="android:paddingEnd">10dp</item>
-        <item name="android:paddingTop">6dp</item>
-        <item name="android:paddingBottom">6dp</item>
+        <item name="android:paddingStart">5dp</item>
+        <item name="android:paddingEnd">5dp</item>
+        <item name="android:paddingTop">5dp</item>
+        <item name="android:paddingBottom">5dp</item>
         <item name="android:textColor">#000000</item>
-        <item name="android:textSize">13sp</item>
+        <item name="android:textSize">11sp</item>
         <item name="android:clickable">true</item>
         <item name="android:focusable">true</item>
         <item name="android:background">?attr/selectableItemBackground</item>
